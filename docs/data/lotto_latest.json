@@ -1,124 +1,107 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-08-23T13:15:11+09:00",
+  "generated_at": "2026-12-13T15:03:22+09:00",
   "official_source": "https://www.dhlottery.co.kr/lt645/result",
-  "data_cutoff_draw_no": 1238,
-  "data_cutoff_draw_date": "2026-08-22",
-  "draw_count": 1238,
-  "data_hash": "da144c4335ef8ea6a8cc5b105c7dffb5b990e91a36151e2c68c5379c5c032c15",
+  "data_cutoff_draw_no": 1254,
+  "data_cutoff_draw_date": "2026-12-12",
+  "draw_count": 1254,
+  "data_hash": "d18e8091c2a2d665ed09436c1ef4a980f18aae4fc911db95e9e054d02bd7fdc7",
   "model_version": "lotto-fc-v1.0",
   "audit": {
     "null_model": "45개 중 균등 비복원 6개 추출",
-    "draw_count": 1238,
+    "draw_count": 1254,
     "observed": {
-      "max_abs_frequency_z": 2.4301858786923374,
-      "max_abs_pair_z": 3.5463449767573008,
-      "max_abs_lag1": 0.08260979668620223
+      "max_abs_frequency_z": 2.4257088252953882,
+      "max_abs_pair_z": 3.467606018274814,
+      "max_abs_lag1": 0.07970503554850472
     },
     "familywise_monte_carlo_p": {
       "max_abs_frequency_z": 0.44621513944223107,
-      "max_abs_pair_z": 0.5378486055776892,
-      "max_abs_lag1": 0.17928286852589642
+      "max_abs_pair_z": 0.7091633466135459,
+      "max_abs_lag1": 0.22709163346613545
     },
     "simulations": 250,
     "seed": 645,
     "uniform_compatible": true,
     "decision": "균등모델과 구별되는 재현 가능한 증거 없음",
-    "data_hash": "da144c4335ef8ea6a8cc5b105c7dffb5b990e91a36151e2c68c5379c5c032c15",
-    "generated_at": "2026-08-23T13:15:03+09:00"
+    "data_hash": "d18e8091c2a2d665ed09436c1ef4a980f18aae4fc911db95e9e054d02bd7fdc7",
+    "generated_at": "2026-12-13T15:03:13+09:00"
   },
   "backtest": {
     "method": "expanding_window_walk_forward",
-    "data_cutoff_draw_no": 1238,
+    "data_cutoff_draw_no": 1254,
     "evaluation_draw_range": [
       301,
-      1238
+      1254
     ],
     "min_train": 300,
     "models": {
       "bayesian_bias": {
         "brier_gain": {
-          "mean": -0.00011258780164787312,
-          "se": 3.157680577017375e-05,
+          "mean": -0.00011320748940961059,
+          "se": 3.1100833620593674e-05,
           "hac_lag": 10,
-          "lower_95": -0.00017447834095741366,
-          "upper_95": -5.069726233833257e-05
+          "lower_95": -0.0001741651233059742,
+          "upper_95": -5.224985551324699e-05
         },
         "joint_log_gain": {
-          "mean": -0.021323156654740258,
-          "se": 0.006065847439700604,
+          "mean": -0.021474805970743818,
+          "se": 0.005974433109484971,
           "hac_lag": 10,
-          "lower_95": -0.033212217636553444,
-          "upper_95": -0.009434095672927073
+          "lower_95": -0.03318469486533436,
+          "upper_95": -0.009764917076153276
         },
-        "recent_half_brier_gain": -0.0001270876437947767,
-        "recent_half_log_gain": -0.024132031564945366,
+        "recent_half_brier_gain": -0.00012218732128847353,
+        "recent_half_log_gain": -0.023245414019694606,
         "gate_passed": false,
-        "evaluations": 938
+        "evaluations": 954
       },
       "future_constant": {
         "brier_gain": {
-          "mean": -0.00011258780164787312,
-          "se": 3.157680577017375e-05,
+          "mean": -0.00011320748940961059,
+          "se": 3.1100833620593674e-05,
           "hac_lag": 10,
-          "lower_95": -0.00017447834095741366,
-          "upper_95": -5.069726233833257e-05
+          "lower_95": -0.0001741651233059742,
+          "upper_95": -5.224985551324699e-05
         },
         "joint_log_gain": {
-          "mean": -0.021323156654740258,
-          "se": 0.006065847439700604,
+          "mean": -0.021474805970743818,
+          "se": 0.005974433109484971,
           "hac_lag": 10,
-          "lower_95": -0.033212217636553444,
-          "upper_95": -0.009434095672927073
+          "lower_95": -0.03318469486533436,
+          "upper_95": -0.009764917076153276
         },
-        "recent_half_brier_gain": -0.0001270876437947767,
-        "recent_half_log_gain": -0.024132031564945366,
+        "recent_half_brier_gain": -0.00012218732128847353,
+        "recent_half_log_gain": -0.023245414019694606,
         "gate_passed": false,
-        "evaluations": 938
+        "evaluations": 954
       }
     },
     "chosen_model": "uniform",
     "operational_edge_weight": 0.0,
     "gate_rule": "Brier와 조합 로그점수 개선의 95% 하한이 모두 0 초과이고 평가기간 후반부에서도 두 지표가 모두 같은 방향일 때만 채택",
-    "data_hash": "da144c4335ef8ea6a8cc5b105c7dffb5b990e91a36151e2c68c5379c5c032c15",
-    "generated_at": "2026-08-23T13:15:11+09:00"
+    "data_hash": "d18e8091c2a2d665ed09436c1ef4a980f18aae4fc911db95e9e054d02bd7fdc7",
+    "generated_at": "2026-12-13T15:03:20+09:00"
   },
   "portfolio": {
-    "target_draw_no": 1239,
+    "target_draw_no": 1255,
     "budget_won": 10000,
     "ticket_price_won": 1000,
     "ticket_count": 10,
     "model_status": "uniform_fallback",
     "chosen_model": "uniform",
     "operational_edge_weight": 0.0,
-    "rho_raw": 0.004117471755130132,
+    "rho_raw": 0.004411731700310411,
     "rho_after_noise_shrinkage": 0.0,
     "combinations": [
       {
         "numbers": [
-          11,
-          15,
-          19,
+          12,
+          17,
+          21,
           29,
-          33,
-          41
-        ],
-        "robust_log_gain": 0.0,
-        "mean_log_gain": 0.0,
-        "popularity_risk": {
-          "score": 0.0,
-          "reasons": []
-        },
-        "min_distance_from_previous": 6
-      },
-      {
-        "numbers": [
-          7,
-          13,
-          18,
-          37,
-          39,
-          44
+          35,
+          38
         ],
         "robust_log_gain": 0.0,
         "mean_log_gain": 0.0,
@@ -131,10 +114,10 @@
       {
         "numbers": [
           14,
-          16,
           20,
-          34,
-          38,
+          23,
+          32,
+          41,
           45
         ],
         "robust_log_gain": 0.0,
@@ -147,79 +130,11 @@
       },
       {
         "numbers": [
-          1,
-          3,
           9,
-          24,
-          32,
-          40
-        ],
-        "robust_log_gain": 0.0,
-        "mean_log_gain": 0.0,
-        "popularity_risk": {
-          "score": 0.0,
-          "reasons": []
-        },
-        "min_distance_from_previous": 6
-      },
-      {
-        "numbers": [
-          5,
-          8,
-          21,
-          25,
-          36,
-          42
-        ],
-        "robust_log_gain": 0.0,
-        "mean_log_gain": 0.0,
-        "popularity_risk": {
-          "score": 0.0,
-          "reasons": []
-        },
-        "min_distance_from_previous": 6
-      },
-      {
-        "numbers": [
-          5,
-          17,
-          20,
-          23,
-          41,
-          43
-        ],
-        "robust_log_gain": 0.0,
-        "mean_log_gain": 0.0,
-        "popularity_risk": {
-          "score": 0.0,
-          "reasons": []
-        },
-        "min_distance_from_previous": 5
-      },
-      {
-        "numbers": [
-          10,
-          17,
-          21,
-          30,
-          32,
-          38
-        ],
-        "robust_log_gain": 0.0,
-        "mean_log_gain": 0.0,
-        "popularity_risk": {
-          "score": 0.0,
-          "reasons": []
-        },
-        "min_distance_from_previous": 5
-      },
-      {
-        "numbers": [
-          9,
-          17,
           19,
-          22,
-          34,
+          25,
+          30,
+          33,
           37
         ],
         "robust_log_gain": 0.0,
@@ -228,14 +143,65 @@
           "score": 0.0,
           "reasons": []
         },
-        "min_distance_from_previous": 5
+        "min_distance_from_previous": 6
       },
       {
         "numbers": [
           1,
-          6,
-          8,
+          16,
+          22,
+          28,
+          36,
+          43
+        ],
+        "robust_log_gain": 0.0,
+        "mean_log_gain": 0.0,
+        "popularity_risk": {
+          "score": 0.0,
+          "reasons": []
+        },
+        "min_distance_from_previous": 6
+      },
+      {
+        "numbers": [
+          4,
+          10,
+          15,
+          27,
+          42,
+          44
+        ],
+        "robust_log_gain": 0.0,
+        "mean_log_gain": 0.0,
+        "popularity_risk": {
+          "score": 0.0,
+          "reasons": []
+        },
+        "min_distance_from_previous": 6
+      },
+      {
+        "numbers": [
+          4,
+          11,
+          25,
+          34,
           38,
+          45
+        ],
+        "robust_log_gain": 0.0,
+        "mean_log_gain": 0.0,
+        "popularity_risk": {
+          "score": 0.0,
+          "reasons": []
+        },
+        "min_distance_from_previous": 5
+      },
+      {
+        "numbers": [
+          9,
+          13,
+          17,
+          39,
           41,
           44
         ],
@@ -249,12 +215,46 @@
       },
       {
         "numbers": [
-          9,
-          25,
-          29,
+          6,
+          21,
           31,
-          38,
-          43
+          37,
+          40,
+          45
+        ],
+        "robust_log_gain": 0.0,
+        "mean_log_gain": 0.0,
+        "popularity_risk": {
+          "score": 0.0,
+          "reasons": []
+        },
+        "min_distance_from_previous": 5
+      },
+      {
+        "numbers": [
+          5,
+          11,
+          17,
+          26,
+          36,
+          40
+        ],
+        "robust_log_gain": 0.0,
+        "mean_log_gain": 0.0,
+        "popularity_risk": {
+          "score": 0.0,
+          "reasons": []
+        },
+        "min_distance_from_previous": 5
+      },
+      {
+        "numbers": [
+          3,
+          10,
+          16,
+          29,
+          37,
+          41
         ],
         "robust_log_gain": 0.0,
         "mean_log_gain": 0.0,
@@ -493,8 +493,8 @@
       }
     ],
     "jackpot_probability_if_fair": 1.2277380399898835e-06,
-    "seed": "lotto-fc-v1.0|target=1239|cutoff=1238|data=da144c4335ef8ea6a8cc5b105c7dffb5b990e91a36151e2c68c5379c5c032c15",
-    "seed_sha256": "eab7a135e2ec7b82fd1690698c46886b8f808c113d035681777f6c925b0667d6",
+    "seed": "lotto-fc-v1.0|target=1255|cutoff=1254|data=d18e8091c2a2d665ed09436c1ef4a980f18aae4fc911db95e9e054d02bd7fdc7",
+    "seed_sha256": "f0bf12c37b8dcbacf82872552d862715fbe73064c3336ee61f46f13f447de25f",
     "candidate_pool_size": 5000,
     "uncertainty_samples": 1,
     "notes": [
@@ -504,103 +504,103 @@
     ]
   },
   "preregistration": {
-    "target_draw_no": 1239,
-    "data_cutoff_draw_no": 1238,
+    "target_draw_no": 1255,
+    "data_cutoff_draw_no": 1254,
     "model_version": "lotto-fc-v1.0",
     "model_status": "uniform_fallback",
     "chosen_model": "uniform",
-    "future_constant_seed": "lotto-fc-v1.0|target=1239|cutoff=1238|data=da144c4335ef8ea6a8cc5b105c7dffb5b990e91a36151e2c68c5379c5c032c15",
+    "future_constant_seed": "lotto-fc-v1.0|target=1255|cutoff=1254|data=d18e8091c2a2d665ed09436c1ef4a980f18aae4fc911db95e9e054d02bd7fdc7",
     "budget_won": 10000,
     "combinations": [
       [
-        11,
-        15,
-        19,
+        12,
+        17,
+        21,
         29,
-        33,
-        41
-      ],
-      [
-        7,
-        13,
-        18,
-        37,
-        39,
-        44
+        35,
+        38
       ],
       [
         14,
-        16,
         20,
+        23,
+        32,
+        41,
+        45
+      ],
+      [
+        9,
+        19,
+        25,
+        30,
+        33,
+        37
+      ],
+      [
+        1,
+        16,
+        22,
+        28,
+        36,
+        43
+      ],
+      [
+        4,
+        10,
+        15,
+        27,
+        42,
+        44
+      ],
+      [
+        4,
+        11,
+        25,
         34,
         38,
         45
       ],
       [
-        1,
-        3,
         9,
-        24,
-        32,
-        40
-      ],
-      [
-        5,
-        8,
-        21,
-        25,
-        36,
-        42
-      ],
-      [
-        5,
+        13,
         17,
-        20,
-        23,
-        41,
-        43
-      ],
-      [
-        10,
-        17,
-        21,
-        30,
-        32,
-        38
-      ],
-      [
-        9,
-        17,
-        19,
-        22,
-        34,
-        37
-      ],
-      [
-        1,
-        6,
-        8,
-        38,
+        39,
         41,
         44
       ],
       [
-        9,
-        25,
-        29,
+        6,
+        21,
         31,
-        38,
-        43
+        37,
+        40,
+        45
+      ],
+      [
+        5,
+        11,
+        17,
+        26,
+        36,
+        40
+      ],
+      [
+        3,
+        10,
+        16,
+        29,
+        37,
+        41
       ]
     ],
-    "generated_at": "2026-08-23T13:15:11+09:00",
-    "data_hash": "da144c4335ef8ea6a8cc5b105c7dffb5b990e91a36151e2c68c5379c5c032c15",
-    "backtest_hash": "25b0e7fc2d4667f03c310649d8543391a9a264298fbc26014fd22630886d5e53",
-    "audit_hash": "5083bfaa63dbaa536eef147779449e6032ee70c2dbf8a2246677d6115ae87689",
-    "code_commit": "99aadee598c9544e296965aa49f09b940c324f75+working-tree",
-    "model_code_hash": "bb179b6413257433e593141bcc97ce38f68f6a972e1eb20cd20ae21d6d3573a5",
-    "prediction_hash": "45621656c8f9c19dc004e8afbf886ec5b2b6ca56bc88d13125fd414d5c446c76"
+    "generated_at": "2026-12-13T15:03:22+09:00",
+    "data_hash": "d18e8091c2a2d665ed09436c1ef4a980f18aae4fc911db95e9e054d02bd7fdc7",
+    "backtest_hash": "3301c4b82f054660d7db2d8debe3824fd411846835ff5fd61c66fd0c1e4a560d",
+    "audit_hash": "43f1542806880991cee585b302c7eccea0d770168fb7437af5032aba36439726",
+    "code_commit": "f9af79d5f792d4d091bacf7d110e07d225314d63",
+    "model_code_hash": "337e706c5711f1e7f48bef900bd2ec093d3ea31a4aab3b160d6aa654f6a8b7c2",
+    "prediction_hash": "780895918efe0c7ec3880969c55be72b35373093d83bbee5d5696de977f03a3d"
   },
-  "preregistration_file": "data/lotto/preregistrations/draw-1239-45621656c8f9.json",
+  "preregistration_file": "data/lotto/preregistrations/draw-1255-780895918efe.json",
   "warning": "로또는 공정하다면 모든 고유 조합의 1등 확률이 같습니다. 검증 관문을 통과하지 못한 모델은 번호 가중치를 0으로 되돌립니다."
 }
