@@ -18,9 +18,11 @@ from runtime_datasets import RESULT_INSERT
 OBSERVED = datetime(2026, 11, 6, 13, tzinfo=timezone.utc)
 
 
-def case(tmp_path, *, total=False):
+def case(tmp_path, *, total=False, volleyball_score=None):
     fixture = dict(year=2026, round=132, date='11.06(금) 19:00', sport='bk',
                    league='WKBL', home='하나은행', away='KB스타즈')
+    if volleyball_score:
+        fixture.update(sport='vl', league='KOVO여', home='현대건설', away='도로공사')
     family, label, line, side, number = ('언더오버', 'U 142.5', 142.5, '언더', '2855') if total else (
         '핸디캡', 'H -2.5', -2.5, '핸디홈', '2854')
     option = dict(market=family, label=label, line=line, 선택=side, 게임번호=number)
@@ -45,6 +47,10 @@ def case(tmp_path, *, total=False):
     # Home wins by three: old -2.5 wins but closing -3.5 loses.
     score = ['proto', 2026, 132, '2852', '2026-11-06T19:00:00', 'WKBL', 'bk',
              '하나은행', 'KB스타즈', 73, 70, '2026-11-06T12:02:05+00:00', 'confirmed']
+    if volleyball_score:
+        item.update(result_period='full_match')
+        item['terms'].update(sport='vl', league=fixture['league'], unit='sets', period='full_match')
+        score[5:11] = [fixture['league'], 'vl', fixture['home'], fixture['away'], *volleyball_score]
     insert(database, score)
     return database, fixture, item, prediction, feed, candidates, score
 
@@ -73,6 +79,17 @@ def test_changed_handicap_uses_original_line_and_price_not_closing_grade(tmp_pat
     assert source['result_feed_label'] == 'H -3.5' and len(source['score_sha256']) == 64
     assert data[3] == prediction
     assert run(data)[0] == 0  # Existing candidates are never overwritten.
+
+
+@pytest.mark.parametrize('score', [(3, 0), (75, 72), (2, 0)])
+def test_changed_volleyball_line_requires_completed_sets(tmp_path, score):
+    data = case(tmp_path, volleyball_score=score)
+    count, matches = run(data)
+    if score != (3, 0):
+        assert count == 0 and matches is None
+        return
+    assert count == 1 and matches[0][0] == 'hit'
+    assert settlement_source(*matches[0][1:])['result_period'] == 'full_match'
 
 
 def test_changed_total_does_not_copy_new_line_win(tmp_path):

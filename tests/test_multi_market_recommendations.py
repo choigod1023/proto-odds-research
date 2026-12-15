@@ -39,6 +39,68 @@ def vote(g,side='over',voter='a'):
 def unavailable():return {'status':'unavailable','reason':'no_announced_lineup'}
 
 
+def volleyball():
+    g = game()
+    g.update(sport='vl', league='KOVO남', home='현대캐피', away='KB손보')
+    for o in g['options'][:2]:
+        o.update(line=183.5, label='U 183.5')
+    annotate_options(g)
+    return g
+
+
+def test_volleyball_exact_vote_and_set_settlement():
+    from market_outcomes import settle
+    g = volleyball()
+    row = dict(vote(g, 'away'), family='handicap', market_type='full_game_handicap', line=-1.5)
+    result = build(g, [row], NOW.isoformat(), NOW.isoformat())
+    item, = result['items']
+    assert result['rejected'][0]['reason'] == 'volleyball_total_points_settlement_unverified'
+    assert item['selection'] == '핸디원정' and item['selection_source'] == 'exact_line_vote'
+    terms = item['terms']
+    assert (terms['unit'], terms['period'], terms['settlement_rule']) == ('sets', 'full_match', 'handicap_half')
+    for home, away, expected in [(3, 2, 'win'), (3, 1, 'loss'), (1, 3, 'win'),
+                                 (102, 94, 'hold'), (2, 1, 'hold'), (3, 3, 'hold')]:
+        assert settle(terms, item['selection'], home, away, result_period='full_match')['state'] == expected
+    assert settle(terms, '핸디홈', 3, 0, result_period='full_including_extra')['state'] == 'hold'
+
+
+@pytest.mark.parametrize('line,ways,unit', [(-1, 2, 'sets'), (-1, 3, 'sets'), (-1.5, 3, 'sets'),
+                                           (-1.25, 2, 'sets'), (-1.5, 2, 'points')])
+def test_reject_unverified_volleyball_handicaps(line, ways, unit):
+    g = volleyball()
+    g['options'] = g['options'][2:]
+    if ways == 3:
+        g['options'].append(dict(g['options'][0], 선택='핸디무'))
+    for o in g['options']:
+        o.update(line=line, label=f'H {line}', n_way=ways, unit=unit)
+    annotate_options(g)
+    assert not build(g, [], NOW.isoformat(), NOW.isoformat())['items']
+
+
+@pytest.mark.parametrize('official,expected', [('핸디승', 'hit'), ('핸디패', 'miss'), ('취소', 'void')])
+def test_volleyball_official_grade_reaches_ledger_and_featured_pick(tmp_path, official, expected):
+    g = volleyball()
+    g['decision_snapshot'] = build_decision_snapshot(g, as_of=NOW.isoformat(), built_at=NOW.isoformat(), tipster_votes=[])
+    path = tmp_path/'volleyball.jsonl'
+    runtime = PredictionRuntime(path, clock=lambda: NOW)
+    runtime.record_pregame(g, kickoff='2026-11-06T10:00:00Z', market_observed_at=NOW.isoformat())
+    runtime = PredictionRuntime(path, clock=lambda: NOW+timedelta(hours=10))
+    feed = _result_feed(g, 14, [('32', '핸디캡', 'H -1.5', official)])
+    from live_market_refresh import _options
+    row = feed['markets']['131']['32']
+    assert len(_options([row])) == 2
+    row['unit'] = 'points'
+    assert not _options([row])
+    assert settle_live_market_results(feed, runtime) == 0
+    row.pop('unit')
+    assert settle_live_market_results(feed, runtime) == 1
+    record, = runtime.market_records().values()
+    grade, = record['market_recommendation_results'].values()
+    assert grade['result'] == expected
+    featured, = runtime.featured_records().values()
+    assert featured['result']['result'] == expected
+
+
 def score_distribution(m1=2.):
     return dict(status='available', home_mean=2., away_mean=2., capture_hash='b'*64,
                 companions={'m0_projected': {'home_mean': 2.2, 'away_mean': 2.2},

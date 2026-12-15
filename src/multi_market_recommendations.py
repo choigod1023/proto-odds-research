@@ -12,6 +12,7 @@ import json
 import math
 import re
 
+from bets import product_scope_error
 from fixed_tipster_hybrid import stamp
 from league_handicap import INTERNATIONAL_MODEL, MODELS as LEAGUE_HANDICAP_MODELS, compare_international
 from league_handicap import recommend as league_handicap_pick
@@ -26,21 +27,25 @@ def official_options(options, sport, league):
     """Apply the named full-game Proto contract, rejecting explicit conflicts.
 
     These are published product rules, not evidence of an HTTP price receipt.
-    Volleyball units need extra proof. KBO half-line handicaps apply the signed
-    home adjustment even on an original draw, verified against official rows.
+    KBO half-line handicaps apply the signed home adjustment even on an
+    original draw, verified against official rows.
     """
-    if sport not in {'sc', 'bs', 'bk'} or not league:
+    if sport not in {'sc', 'bs', 'bk', 'vl'} or not league:
         raise ValueError('unsupported_or_unverified_sport_unit')
-    period = 'regulation' if sport == 'sc' else 'full_including_extra'
-    unit = {'sc': 'goals', 'bs': 'runs', 'bk': 'points'}[sport]
+    period = {'sc': 'regulation', 'vl': 'full_match'}.get(sport, 'full_including_extra')
+    unit = {'sc': 'goals', 'bs': 'runs', 'bk': 'points', 'vl': 'sets'}[sport]
     market = options[0].get('market'); line = _number(options[0].get('line'))
+    # data/processed/games.csv.tmp: 944/944 non-void KOVO handicaps (2023–24)
+    # matched home sets + line vs away sets. The displayed home value already includes the line.
+    if sport == 'vl' and market == '언더오버':
+        raise ValueError('volleyball_total_points_settlement_unverified')
     if line * 2 != int(line * 2):
         raise ValueError('quarter_line_not_supported')
     if market == '언더오버' and line >= 0 and line != int(line) and len(options) == 2:
         rule = 'total_half'
-    elif market == '핸디캡' and len(options) == 3 and line == int(line):
+    elif market == '핸디캡' and sport != 'vl' and len(options) == 3 and line == int(line):
         rule = 'handicap_3way'
-    elif market == '핸디캡' and sport in {'bs', 'bk'} and len(options) == 2 and line != int(line):
+    elif market == '핸디캡' and sport in {'bs', 'bk', 'vl'} and len(options) == 2 and line != int(line):
         rule = 'handicap_half'
     else:
         raise ValueError('product_settlement_rule_unverified')
@@ -52,14 +57,9 @@ def official_options(options, sport, league):
         match = re.fullmatch(pattern, str(option.get('label') or '').strip(), re.I)
         if match is None or _number(match[1]) != _number(option.get('line')):
             raise ValueError('label_line_mismatch')
-        if option.get('period') not in (None, '', 'full', 'full_game', period):
-            raise ValueError('conflicting_period')
-        if option.get('result_period') not in (None, '', period):
-            raise ValueError('conflicting_result_period')
-        if option.get('unit') not in (None, '', unit) or option.get('settlement_rule') not in (None, '', rule):
-            raise ValueError('conflicting_product_rule_or_unit')
-        if option.get('settlement_scope') not in (None, '', 'full', 'full_game', period, rule, period+':'+rule):
-            raise ValueError('conflicting_settlement_scope')
+        conflict = product_scope_error(option, period, unit, rule)
+        if conflict:
+            raise ValueError(conflict)
         out.append(dict(option, period=period, unit=unit, settlement_rule=rule))
     return out
 

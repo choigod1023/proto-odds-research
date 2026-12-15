@@ -63,6 +63,24 @@ SEL_NAMES = {
 }
 
 
+def product_scope_error(row, period, unit, rule):
+    """Check explicit terms before projecting raw offers or grading saved ones."""
+    if row.get('period') not in (None, '', 'full', 'full_game', period):
+        return 'conflicting_period'
+    if row.get('result_period') not in (None, '', period):
+        return 'conflicting_result_period'
+    if row.get('unit') not in (None, '', unit) or row.get('settlement_rule') not in (None, '', rule):
+        return 'conflicting_product_rule_or_unit'
+    if row.get('settlement_scope') not in (None, '', 'full', 'full_game', period, rule, period+':'+rule):
+        return 'conflicting_settlement_scope'
+    return None
+
+
+def conflicting_set_handicap(row):
+    return (row.get('sport') == 'vl' and row.get('market') == '핸디캡'
+            and product_scope_error(row, 'full_match', 'sets', 'handicap_half') is not None)
+
+
 @dataclass(frozen=True)
 class Bet:
     year: int

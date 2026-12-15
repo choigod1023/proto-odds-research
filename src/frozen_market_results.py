@@ -1,6 +1,6 @@
 """Settle changed lines with sealed terms and confirmed, unadjusted Proto scores.
 
-Only baseball/basketball full-game products qualify. Soccer score periods are
+Baseball/basketball full games and volleyball set handicaps qualify. Soccer score periods are
 not proven by match_results and remain outside this recovery path. No network,
 model fitting, prediction edits, new jobs, or direct ledger writes occur here.
 """
@@ -15,10 +15,12 @@ import sqlite3
 from zoneinfo import ZoneInfo
 
 from ai_decision import event_id, selection_id, offer_id
-from bets import SEL_NAMES, winner_index
+from bets import SEL_NAMES, conflicting_set_handicap, winner_index
 
 RULE_URL = 'https://www.sportstoto.co.kr/proto_intro'
 KST = ZoneInfo('Asia/Seoul')
+SCORE_SCOPES = {'bs': ('full_including_extra', 'runs'), 'bk': ('full_including_extra', 'points'),
+                'vl': ('full_match', 'sets')}
 
 
 class _ReadOnlyScores:
@@ -87,6 +89,8 @@ def _changed_product(feed, fixture, item, terms):
     if len(matches) != 1:
         return None
     row = matches[0]
+    if conflicting_set_handicap(row) or (fixture['sport'] == 'vl' and row.get('result') not in {'핸디승', '핸디패'}):
+        return None
     # A current live/cancelled/ambiguous row cannot certify a final score scope.
     if winner_index(row['n_way'], row.get('result')) is None:
         return None
@@ -117,11 +121,12 @@ def add_frozen_candidates(candidates, feed, predictions, observed, *, database=N
         fixture = (prediction.get('features') or {}).get('fixture') or {}
         try:
             start = _time(prediction['kickoff'])
-            if (fixture.get('sport') not in {'bs', 'bk'} or event_id(fixture) != event
+            if (fixture.get('sport') not in SCORE_SCOPES or event_id(fixture) != event
                     or observed < start or observed - start > timedelta(days=90)
                     or any(_time(prediction[k]) >= start - timedelta(minutes=30)
                            for k in ('as_of','captured_at','market_observed_at'))):
                 continue
+            period, unit = SCORE_SCOPES[fixture['sport']]
             items = ((prediction.get('predictions') or {}).get('market_recommendations') or {}).get('items') or []
             for item in items:
                 try:
@@ -130,11 +135,11 @@ def add_frozen_candidates(candidates, feed, predictions, observed, *, database=N
                             or _time(item.get('market_observed_at', prediction['market_observed_at']))
                                > _time(prediction['captured_at'])
                             or terms.get('sport') != fixture['sport'] or terms.get('league') != fixture['league']
-                            or terms.get('period') != 'full_including_extra'
+                            or terms.get('period') != period
                             or item.get('result_period') != terms['period'] or item.get('period') != 'full_game'
                             or item.get('settlement_rule') != terms.get('settlement_rule')
                             or terms.get('settlement_rule') not in {'total_half','handicap_half','handicap_3way'}
-                            or terms.get('unit') != ('points' if fixture['sport']=='bk' else 'runs')
+                            or terms.get('unit') != unit
                             or str(terms.get('game_no')) != str(item['game_no'])
                             or Decimal(str(terms.get('line'))) != Decimal(str(item['line']))
                             or terms.get('market') != ('total' if item['market']=='언더오버' else 'handicap')):
@@ -160,7 +165,7 @@ def add_frozen_candidates(candidates, feed, predictions, observed, *, database=N
                     score = source_rows[0]
                     if not names or any(
                         settle(closing_terms, side, score['home_score'], score['away_score'],
-                               result_period='full_including_extra')['state'] !=
+                               result_period=period)['state'] !=
                         ('win' if index == winner_index(current['n_way'], current['result']) else 'loss')
                         for index, side in enumerate(names)):
                         continue
@@ -176,14 +181,14 @@ def add_frozen_candidates(candidates, feed, predictions, observed, *, database=N
                                 or not math.isfinite(float(selected['odds'])) or float(selected['odds']) <= 1):
                             continue
                         state = settle(terms, selected['selection'], score['home_score'], score['away_score'],
-                                       result_period='full_including_extra')['state']
+                                       result_period=period)['state']
                         status = {'win':'hit','loss':'miss','refund':'void'}.get(state)
                         if status is None:
                             continue
                         source = dict(name='proto_final_score_frozen_line', path='match_results',
                             round=str(fixture['round']), game_no=str(item['game_no']), game_date=fixture['date'],
                             original_line=item['line'], result_feed_label=current['label'],
-                            final_score=[score['home_score'],score['away_score']], result_period='full_including_extra',
+                            final_score=[score['home_score'],score['away_score']], result_period=period,
                             rule_source=RULE_URL, score_records=source_rows,
                             score_sha256=hashlib.sha256(json.dumps(source_rows,sort_keys=True,ensure_ascii=False,
                                                                   separators=(',',':')).encode()).hexdigest())

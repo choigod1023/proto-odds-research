@@ -14,13 +14,13 @@ class Market:
     game_no: str
     kind: str  # total, handicap, winner
     line: str | None
-    period: str  # regulation or full_including_extra
+    period: str  # regulation, full_including_extra or full_match
     rule: str  # total_push, handicap_3way, winner_2way_draw_refund, winner_3way
 
     def __post_init__(self):
         if not isinstance(self.game_no, str) or not self.game_no.strip():
             raise ValueError('game number required')
-        if self.period not in ('regulation', 'full_including_extra'):
+        if self.period not in ('regulation', 'full_including_extra', 'full_match'):
             raise ValueError('unsupported period')
         allowed = {'total': ('total_push', 'total_half'), 'handicap': ('handicap_3way', 'handicap_half'),
                    'winner': ('winner_2way_draw_refund', 'winner_3way')}
@@ -95,6 +95,9 @@ def _settle(market, selection, home_score=None, away_score=None, *, result_statu
         return 'hold'
     if any(isinstance(x, bool) or not isinstance(x, int) or x < 0 for x in (home_score, away_score)):
         return 'hold'
+    # Only a completed best-of-five set score can recover a volleyball grade.
+    if market.period == 'full_match' and sorted((home_score, away_score)) not in ([0, 3], [1, 3], [2, 3]):
+        return 'hold'
     if market.kind == 'total':
         value = Decimal(home_score + away_score) - Decimal(market.line)
         if value == 0:
@@ -116,6 +119,12 @@ KINDS = {'핸디캡': 'handicap', '언더오버': 'total', '승패': 'winner', '
 
 def _side(value):
     return ALIASES.get(value, value)
+
+
+def _validate_score_scope(market, sport, unit):
+    if sport == 'vl' or market.period == 'full_match':
+        if (sport, market.period, unit, market.rule) != ('vl', 'full_match', 'sets', 'handicap_half'):
+            raise ValueError('invalid volleyball handicap terms')
 
 
 def normalize_market(options, sport, league):
@@ -142,6 +151,7 @@ def normalize_market(options, sport, league):
         identities.append((m, unit))
         sides.append(_side(o.get('selection', o.get('선택'))))
     market, unit = identities[0]
+    _validate_score_scope(market, sport, unit)
     if any(item != identities[0] for item in identities) or len(sides) != len(set(sides)) or set(sides) != set(market.selections):
         raise ValueError('incomplete, duplicate or mismatched market')
     return {'market': market.kind, 'game_no': market.game_no, 'line': market.line,
@@ -153,6 +163,7 @@ def _from_terms(terms):
     if not isinstance(terms, dict) or not terms.get('sport') or not terms.get('league') or not terms.get('unit'):
         raise ValueError('complete normalized terms required')
     m = Market(terms.get('game_no'), terms.get('market'), terms.get('line'), terms.get('period'), terms.get('settlement_rule'))
+    _validate_score_scope(m, terms['sport'], terms['unit'])
     if terms.get('n_way') != len(m.selections):
         raise ValueError('incorrect number of selections')
     return m
