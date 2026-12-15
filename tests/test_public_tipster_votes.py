@@ -52,6 +52,45 @@ def test_all_sports_actual_vote_vector(sport, league, home, away, source_sport):
     assert sum(o["최종확률"] for o in g["options"]) == 1
 
 
+@pytest.mark.parametrize("league,home,away,article_home,article_away", [
+    ("KOVO남", "현대캐피", "우리카드", "현대캐피탈", "우리카드 우리WON"),
+    ("KOVO남", "삼성화재", "대한항공", "삼성화재 블루팡스", "대한항공 점보스"),
+    ("KOVO남", "KB손보", "OK저축", "KB손해보험", "OK저축은행"),
+    ("KOVO남", "한국전력", "OK저축", "한국전력 빅스톰", "OK금융그룹"),
+    ("KOVO남", "한국전력", "OK저축", "한전", "OK읏맨"),
+    ("KOVO여", "도로공사", "현대건설", "한국도로공사", "현대건설 힐스테이트"),
+    ("KOVO여", "대전정관", "흥국생명", "정관장 레드스파크스", "흥국생명 핑크스파이더스"),
+    ("KOVO여", "IBK기업", "GS칼텍스", "IBK기업은행 알토스", "GS칼텍스 서울 Kixx"),
+    ("KOVO여", "대전정관", "도로공사", "대전정관장", "도로공사 하이패스"),
+    ("KOVO여", "SOOP", "IBK기업", "SOOP", "IBK기업은행"),
+])
+def test_regular_kovo_pick79_full_names(league, home, away, article_home, article_away):
+    fixture = game("vl", league, home, away)
+    html = markup("Volleyball", league, article_home, article_away, away)
+    vote = event(fixture, html)
+    assert vote["fixture"] == fixture_key(fixture)
+    assert vote["side"] == "원정"
+
+
+@pytest.mark.parametrize("league,label,home,away,title,pick", [
+    ("KOVO남", "V리그남", "KB손보", "OK저축", "OK저축은행 대 KB손해보험", "OK저축"),
+    ("KOVO여", "KOVO여", "대전정관", "도로공사", "한국도로공사 대 정관장", "도로공사"),
+])
+def test_regular_kovo_goli_listing_and_vote(league, label, home, away, title, pick):
+    from public_tipster_votes import kickoff, stamp, upcoming_goli_fixture
+    fixture = game("vl", league, home, away)
+    heading = f"{title} {label} 10월26일 맞대결"
+    assert upcoming_goli_fixture(heading, [fixture], stamp(AT)) == kickoff(fixture)
+    html = (f'<h1 id="page-heading">{heading}</h1>'
+            '<div class="writer_box"><a class="_userView">writer</a></div>'
+            '<div class="view_stat">2026-10-26 10:00</div>'
+            f'<div id="partner_content">베팅 요약 및 추천<br>[승/무/패] {pick} 승</div>')
+    article = parse_page("https://www.goli.tv/board/analysis/123", html, AT)
+    assert match_vote(article, [fixture])["side"] == "원정"
+    with pytest.raises(ValueError, match="unmatched"):
+        match_vote(article, [dict(fixture, league=league.replace("KOVO", "KOVO컵"))])
+
+
 def test_three_way_draw_is_independent_share():
     g = game("sc", "EPL", "첼시", "토트넘")
     g["options"] = [dict(market="승무패", label="", 선택=s, 배당=3., 시장확률=p)

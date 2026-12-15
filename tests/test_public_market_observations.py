@@ -64,13 +64,15 @@ def test_duplicate_same_family_withheld():
     assert all(e["fixture"][1] != "KBL" for e in parse(HTML.replace("<p>6폴더", fragment + "<p>6폴더")))
 
 
-def test_reference_aliases_are_league_scoped_and_do_not_modify_winner_aliases():
+def test_reference_and_winner_aliases_are_league_scoped():
     from public_market_observations import reference_team
     from public_tipster_votes import team
     assert reference_team("OK저축은행", "KOVO남") == "OK저축"
     assert reference_team("정관장", "KOVO여") == "대전정관"
     assert reference_team("정관장", "KBL") != "대전정관"
-    assert team("OK저축은행", "KOVO남") != "OK저축"
+    assert team("OK저축은행", "KOVO남") == "OK저축"
+    assert team("OK저축은행", "KOVO컵남") == "OK금융"
+    assert team("정관장", "KBL") != "대전정관"
 
 
 def test_normal_collector_storage_loader_and_handoff_keep_references_out_of_votes(tmp_path,monkeypatch):

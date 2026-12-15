@@ -290,10 +290,11 @@ def test_heavy_collectors_are_staggered_after_restart():
     names = {name for name, _, _ in supervisor.LOOPERS}
     assert set(supervisor.LOOPER_START_DELAYS) <= names
     assert supervisor.LOOPER_START_DELAYS["선수·팀 정보"] >= 180
-    # Fresh T-30 evidence must not wait behind optional enrichment. Both
-    # tipster children still share the heavy lock and the 512MB admission gate.
+    # Only the bounded article intake bypasses the heavy publish gate.
     assert supervisor.LOOPER_START_DELAYS["공개 픽스터"] == 0
-    assert supervisor.TIPSTER_LOOPERS <= supervisor.MEMORY_HEAVY_LOOPERS
+    assert supervisor.LIGHT_COLLECTORS == {"다종목 픽스터"}
+    assert supervisor.LIGHT_COLLECTORS.isdisjoint(supervisor.MEMORY_HEAVY_LOOPERS)
+    assert supervisor.TIPSTER_LOOPERS <= supervisor.MEMORY_HEAVY_LOOPERS | supervisor.LIGHT_COLLECTORS
     assert supervisor.LOOPER_START_DELAYS["무료 날씨"] > supervisor.LOOPER_START_DELAYS["선수·팀 정보"]
 
 

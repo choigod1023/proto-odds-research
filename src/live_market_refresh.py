@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ai_decision import build_decision_snapshot, event_id, selection_id, offer_id  # noqa: E402
-from bets import SEL_NAMES, winner_index  # noqa: E402
+from bets import SEL_NAMES, conflicting_set_handicap, winner_index  # noqa: E402
 from devig import market_probabilities  # noqa: E402
 from game_dedup import deduplicate_game_sections  # noqa: E402
 from prediction_ledger import (LedgerConflictError, LedgerCorruptionError,  # noqa: E402
@@ -220,6 +220,8 @@ def record_live_market_revisions(
 def _options(rows: list[dict]) -> list[dict]:
     options = []
     for row in sorted(rows, key=lambda value: int(value.get("game_no") or 0)):
+        if conflicting_set_handicap(row):
+            continue
         odds = [float(value) for value in row.get("odds") or []]
         family = row.get("market")
         names = SEL_NAMES.get((family, len(odds)))
@@ -670,7 +672,7 @@ def _settle_live_market_results_locked(live_odds: dict, runtime: PredictionRunti
     candidates = {}
     for round_no, markets in (live_odds.get("markets") or {}).items():
         for row in markets.values():
-            if row.get("result") in UNPLAYED:
+            if row.get("result") in UNPLAYED or conflicting_set_handicap(row):
                 continue
             game = {**row, "round": int(round_no), "year": observed.astimezone(KST).year}
             kickoff = _game_kickoff(game, observed)
@@ -685,6 +687,9 @@ def _settle_live_market_results_locked(live_odds: dict, runtime: PredictionRunti
             void = row.get("result") in {"취소", "연기", "중단", "무효"}
             void = void or (row.get('market')=='승패' and row.get('n_way')==2 and row.get('result')=='무승부')
             winner = winner_index(row.get("n_way"), row.get("result"))
+            if (row.get("sport") == "vl" and row.get("market") == "핸디캡"
+                    and not void and row.get("result") not in {"핸디승", "핸디패", "핸디무"}):
+                continue
             if not void and winner is None:
                 continue
             line = None

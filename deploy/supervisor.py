@@ -188,6 +188,9 @@ _pipeline_lock = threading.Lock()
 # pandas 전체 데이터, 대형 HTML, 선수 데이터 수집은 1GB 머신에서 동시에 두 개를
 # 허용하지 않는다. live_scores와 HTTP는 이 락 밖에 두어 실시간 화면을 보장한다.
 _memory_heavy_lock = threading.Lock()
+# A market child and a collector must exclude each other in both start orders.
+# This lock is separate from heavy publication and live score ingestion.
+_light_collector_lock = threading.Lock()
 # Scores also consume ~200MiB. Exclude them during bounded ledger publication,
 # not during slow network scraping. No running score process is terminated.
 _score_refresh_lock = threading.Lock()
@@ -240,10 +243,14 @@ def _tipster_overdue():
 
 
 _player_memory_opportunity = threading.Event()
-MEMORY_HEAVY_LOOPERS = {"선수·팀 정보", "공개 픽스터", "다종목 픽스터", "무료 날씨", "무료 야구 컨텍스트", "KBO M0 사전예측"}
+# TailSlips rewrites the entire growing pickster_state on every poll. Only
+# public_tipster_votes projects fixture fields and bounds the HTTP intake.
+LIGHT_COLLECTORS = {"다종목 픽스터"}
+MEMORY_HEAVY_LOOPERS = {"선수·팀 정보", "공개 픽스터", "무료 날씨", "무료 야구 컨텍스트", "KBO M0 사전예측"}
 # Admission headroom, not a hard memory limit: workers can still grow after launch.
 # Keep realtime scores, odds collection and HTTP outside this background gate.
 BACKGROUND_MIN_AVAILABLE_MB = int(os.environ.get("BACKGROUND_MIN_AVAILABLE_MB", "512"))
+LIGHT_COLLECTOR_MIN_AVAILABLE_MB = int(os.environ.get("LIGHT_COLLECTOR_MIN_AVAILABLE_MB", "192"))
 
 PUSH_EVERY = 1800          # 30분마다 커밋·푸시
 DAILY_EVERY = 86400
@@ -319,6 +326,25 @@ def _available_memory_mb() -> int | None:
     except (OSError, ValueError, IndexError):
         pass
     return None
+
+
+@contextmanager
+def _light_collector_slot(name: str):
+    started = next_notice = time.monotonic()
+    while True:
+        with _light_collector_lock:
+            available = _available_memory_mb()
+            if (not _market_cycle_pending.is_set() and available is not None
+                    and available >= LIGHT_COLLECTOR_MIN_AVAILABLE_MB):
+                log(f"{name} 실제 실행 — 여유 {available}MB, 대기 {int(time.monotonic()-started)}s")
+                yield
+                return
+        now = time.monotonic()
+        if now >= next_notice:
+            log(f"{name} 판정·메모리 대기 — 여유 {available}MB / 필요 "
+                f"{LIGHT_COLLECTOR_MIN_AVAILABLE_MB}MB, 대기 {int(now-started)}s")
+            next_notice = now + 300
+        time.sleep(5)
 
 
 @contextmanager
@@ -691,22 +717,32 @@ def _tipster_revision(name):
 
 
 def _collect_tipster_and_publish(name, cmd):
-    """Caller holds the heavy slot; child exits before a fresh decision child.
-
-    Publish changed evidence before releasing admission to another collector.
-    If admission/publication fails, the existing retry worker retains the signal.
-    """
-    before = _tipster_revision(name)
-    try:
-        result = subprocess.run(cmd, cwd=REPO, timeout=180 if name == 'KBO M0 사전예측' else 600)
-    finally:
-        after = _tipster_revision(name)
-        if after is not None and after != before:
-            _tipster_publish_pending.set()
+    """Heavy callers already hold their slot. Light intake never waits for it."""
+    global _tipster_wait_started
+    light = name in LIGHT_COLLECTORS
+    with _light_collector_slot(name) if light else nullcontext():
+        if light:
+            # A running HTTP request no longer needs a priority reservation.
+            _tipster_wait_started = None
+        before = _tipster_revision(name)
+        try:
+            result = subprocess.run(cmd, cwd=REPO, timeout=180 if name == 'KBO M0 사전예측' else 600)
+        finally:
+            after = _tipster_revision(name)
+            if after is not None and after != before:
+                _tipster_publish_pending.set()
     if result.returncode == 0 and _tipster_publish_pending.is_set():
-        log(f"{name} 새 관측 저장 — 배당 재수집 없이 판정·웹 갱신 시작")
-        published = _run_market_refresh()
-        log(f"{name} 후속 판정 종료(rc={published.returncode})")
+        # Never wait for the heavy lock with the collector slot held. A busy
+        # publisher or pending odds cycle leaves the signal for the retry worker.
+        if light and (_market_cycle_pending.is_set() or not _memory_heavy_lock.acquire(blocking=False)):
+            return result.returncode
+        try:
+            log(f"{name} 새 관측 저장 — 배당 재수집 없이 판정·웹 갱신 시작")
+            published = _run_market_refresh()
+            log(f"{name} 후속 판정 종료(rc={published.returncode})")
+        finally:
+            if light:
+                _memory_heavy_lock.release()
     return result.returncode
 
 
@@ -722,8 +758,7 @@ def run_looper(name: str, cmd: list[str], interval: int,
     while True:
         log(f"{name} 시작")
         try:
-            lock = _memory_heavy_lock if name in MEMORY_HEAVY_LOOPERS else None
-            if lock:
+            if name in MEMORY_HEAVY_LOOPERS or name in LIGHT_COLLECTORS:
                 global _tipster_wait_started, _tailslips_wait_started, _m0_wait_started
                 if name == "다종목 픽스터":
                     _tipster_wait_started = time.monotonic()
@@ -732,7 +767,7 @@ def run_looper(name: str, cmd: list[str], interval: int,
                 elif name == "KBO M0 사전예측":
                     _m0_wait_started = time.monotonic()
                 try:
-                    with _background_slot(name):
+                    with _background_slot(name) if name in MEMORY_HEAVY_LOOPERS else nullcontext():
                         if name in TIPSTER_LOOPERS or name == 'KBO M0 사전예측':
                             rc = _collect_tipster_and_publish(name, cmd)
                         else:
@@ -887,29 +922,38 @@ def release_unused_heap():
 
 def _run_market_refresh():
     with _score_refresh_lock:
-        # Caller holds the heavy lock, so the warmer cannot recreate these trees.
-        # Published gzip responses and compressed detail records remain available.
-        _release_match_working_set()
-        # The API retains compressed views, but glibc can retain freed temporary
-        # JSON arenas in this long-lived parent. Release those before admission.
-        release_unused_heap()
-        available = _available_memory_mb()
-        if available is None or available < 512:
-            log(f"판정 실행 보류 — 점수 종료 후 여유 {available}MB / 필요 512MB")
+        # A collector can already be running when odds reserve the next cycle.
+        # Retry normally instead of holding the heavy slot for up to 600s.
+        if not _light_collector_lock.acquire(blocking=False):
+            log("판정 실행 보류 — 픽스터 수집 종료 후 재시도")
             return subprocess.CompletedProcess([], 1)
-        result = subprocess.run([sys.executable, "-u", "src/live_market_refresh.py"],
-                                cwd=REPO, timeout=MARKET_REFRESH_TIMEOUT)
-        if result.returncode == 0:
-            # Publish before optional background work can take the heavy slot.
-            # Scores stay paused until this allocation-heavy rebuild also exits.
-            try:
-                _publish_match_responses()
-                _tipster_publish_pending.clear()
-                _mark_market_refresh_ok()
-                log("판정 후 웹 응답 갱신 완료")
-            except Exception as exc:
-                log(f"판정 후 웹 응답 갱신 실패: {type(exc).__name__}; 재시도")
+        try:
+            # The caller holds the heavy lock, excluding the cache warmer.
+            _release_match_working_set()
+            release_unused_heap()
+            available = _available_memory_mb()
+            if available is None or available < 512:
+                log(f"판정 실행 보류 — 점수 종료 후 여유 {available}MB / 필요 512MB")
                 return subprocess.CompletedProcess([], 1)
+            result = subprocess.run([sys.executable, "-u", "src/live_market_refresh.py"],
+                                    cwd=REPO, timeout=MARKET_REFRESH_TIMEOUT)
+            if result.returncode != 0:
+                return result
+            # Consume only the signal included in this decision. New evidence
+            # received while publishing the web response needs another pass.
+            included_tipster = _tipster_publish_pending.is_set()
+            _tipster_publish_pending.clear()
+        finally:
+            _light_collector_lock.release()
+        try:
+            _publish_match_responses()
+            _mark_market_refresh_ok()
+            log("판정 후 웹 응답 갱신 완료")
+        except Exception as exc:
+            if included_tipster:
+                _tipster_publish_pending.set()
+            log(f"판정 후 웹 응답 갱신 실패: {type(exc).__name__}; 재시도")
+            return subprocess.CompletedProcess([], 1)
         return result
 
 
@@ -941,7 +985,7 @@ def _refresh_recommendation_after_odds(*, repair: bool = True) -> bool:
     global _next_recommendation_refresh
     if _tipster_yield_active() or (_tipster_overdue() and not _tipster_publish_pending.is_set()):
         # Yield optional recommendation enrichment, never live market publication.
-        # The intake still needs the same heavy lock and 512MiB admission gate.
+        # The waiting source still has to pass its own memory admission gate.
         return False
     if not _odds_recommendation_lock.acquire(blocking=False):
         return False
