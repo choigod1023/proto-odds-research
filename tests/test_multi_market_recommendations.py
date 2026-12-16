@@ -97,8 +97,10 @@ def test_volleyball_official_grade_reaches_ledger_and_featured_pick(tmp_path, of
     record, = runtime.market_records().values()
     grade, = record['market_recommendation_results'].values()
     assert grade['result'] == expected
-    featured, = runtime.featured_records().values()
-    assert featured['result']['result'] == expected
+    # Odds-only market-baseline items are stored and settled as passes (2026-12-16),
+    # so the one-pick-per-game card may not promote them into a featured pick.
+    assert record['market_recommendations']['items'][0]['recommendation_status'] == 'pass'
+    assert runtime.featured_records() == {}
 
 
 def score_distribution(m1=2.):
@@ -219,7 +221,7 @@ def test_actual_market_selections_and_rules_with_no_vote():
     g=game();r=build(g,[],NOW.isoformat(),NOW.isoformat(),distribution=unavailable())
     assert r['status']=='recommended' and len(r['items'])==2
     assert {i['selection'] for i in r['items']}=={'언더','핸디홈'}
-    assert all(i['model']=='market-baseline-v1' and not i['candidate_only'] for i in r['items'])
+    assert all(i['model']=='market-baseline-v1' for i in r['items'])
     assert all(o['period']=='full_game' and o['settlement_scope'] for o in g['options'])
     assert all(i['estimated_roi'] is None and not i['validated_edge'] for i in r['items'])
 
@@ -286,7 +288,9 @@ def test_independent_market_ledger_official_grading_and_restart(tmp_path):
             home=g['home'],away=g['away'],market=market,label=label,n_way=2,result=result,odds=[1.8,2.0])
     r=PredictionRuntime(path,clock=lambda:NOW+timedelta(hours=9))
     assert settle_live_market_results(feed,r)==1
-    final=performance(r.market_records());assert final['bets']==2 and final['hits']==1 and final['roi']==pytest.approx(-.1)
+    final=performance(r.market_records())
+    assert final['bets']==0 and final['by_model']=={}
+    assert final['passes']['bets']==2 and final['passes']['hits']==1 and final['passes']['roi']==pytest.approx(-.1)
     assert settle_live_market_results(feed,r)==0
     assert performance(PredictionRuntime(path).market_records())==final
     wrong=deepcopy(feed);wrong['markets']['131']['31']['label']='U 9.5'
@@ -324,7 +328,7 @@ def test_official_correction_can_return_to_an_earlier_grade(tmp_path):
         feed=_result_feed(g,hour,[('31','언더오버','U 8.5',result)])
         assert settle_live_market_results(feed,r)==1
         assert settle_live_market_results(feed,r)==0
-    stats=performance(r.market_records())
+    stats=performance(r.market_records())['passes']  # baseline items settle as passes
     assert stats['bets']==1 and stats['hits']==1 and stats['net_units']=='0.8'
     assert len([x for x in r.records() if x['record_type']=='settlement'])==3
 
@@ -351,8 +355,43 @@ def test_two_stale_runtimes_merge_under_one_ledger_lock(tmp_path):
                               settled_at='2026-11-06T15:00:00Z',source='official-generator')
     fresh=PredictionRuntime(tmp_path/'cycle.jsonl')
     assert fresh.ui_records()[g['event_id']]['result']=='hit'
-    assert performance(fresh.market_records())['hits']==1
+    assert performance(fresh.market_records())['passes']['hits']==1
     assert settle_live_market_results(_result_feed(g,16,[('32','핸디캡','H -1.5','핸디패')]),second)==1
     assert second.ui_records()[g['event_id']]['result']=='hit'
-    assert performance(second.market_records())['bets']==2
-    assert performance(second.market_records())['hits']==1
+    assert performance(second.market_records())['passes']['bets']==2
+    assert performance(second.market_records())['passes']['hits']==1
+
+
+def test_market_baseline_fallback_is_stored_as_pass_not_automatic_pick():
+    """2026-12-16: odds-only picks lost the margin; publish them as passes."""
+    r=build(game(),[],NOW.isoformat(),NOW.isoformat(),distribution=unavailable())
+    assert r['items'] and all(i['model']=='market-baseline-v1' for i in r['items'])
+    for i in r['items']:
+        assert i['recommendation_status']=='pass' and i['automatic_recommendation'] is False
+        assert i['candidate_only'] is True and i['pass_reason']=='market_baseline_no_validated_edge'
+        assert i['pass_evidence']=='docs/research/2026-12-16-market-edge-report.md'
+        assert i['comparisons']['market']['selection']==i['selection']  # research comparison kept
+
+
+def test_tipster_vote_item_stays_an_automatic_recommendation():
+    g=game();r=build(g,[vote(g)],NOW.isoformat(),NOW.isoformat(),distribution=unavailable())
+    voted=next(i for i in r['items'] if i['market']=='언더오버')
+    assert voted['model']=='tipster-market-vote-v1' and voted['recommendation_status']=='recommended'
+    assert voted['automatic_recommendation'] is True and voted['candidate_only'] is False
+    assert 'pass_reason' not in voted
+
+
+def test_performance_counts_history_but_moves_new_passes_aside():
+    def rec(item, result, net):
+        return {'market_recommendations': {'items': [item]},
+                'market_recommendation_results': {item['offer_id']: {'result': result, 'net_units': net}}}
+    base={'market':'언더오버','line':8.5,'settlement_rule':'total_half','selection_id':'s'}
+    historical=dict(base, offer_id='o1', model='market-baseline-v1')  # frozen before the change: no status
+    passed=dict(base, offer_id='o2', model='market-baseline-v1', recommendation_status='pass')
+    voted=dict(base, offer_id='o3', model='tipster-market-vote-v1', recommendation_status='recommended')
+    p=performance({'e1':rec(historical,'miss','-1'),'e2':rec(passed,'hit','0.8'),'e3':rec(voted,'hit','0.9')})
+    assert p['bets']==2 and p['hits']==1 and p['net_units']=='-0.1'
+    assert set(p['by_model'])=={'market-baseline-v1','tipster-market-vote-v1'}
+    assert p['by_model']['market-baseline-v1']['bets']==1
+    assert p['passes']=={'captured':1,'bets':1,'pending':0,'hits':1,'decided':1,'refunds':0,
+                         'hit_rate':1.0,'net_units':'0.8','roi':0.8}

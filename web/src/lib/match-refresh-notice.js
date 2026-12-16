@@ -43,7 +43,7 @@ export function matchRefreshNotice(game, { now = Date.now(), phase = gamePhase(g
   if (game.prediction_record && !FINAL.has(game.prediction_record.result)) pending.push('승패·승무패 픽');
   if (game.featured_pick_record && !FINAL.has(game.featured_pick_record.result?.result)) pending.push('경기 추천 1픽');
   const markets = game.market_prediction_record;
-  if ((markets?.market_recommendations?.items || []).some(item =>
+  if ((markets?.market_recommendations?.items || []).some(item => item?.recommendation_status !== 'pass' &&
     !FINAL.has(markets.market_recommendation_results?.[item.offer_id]?.result))) pending.push('시장별 픽');
   if (!pending.length) return null;
   const outcome = recommendationOutcome(game);
