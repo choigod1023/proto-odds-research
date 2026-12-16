@@ -18,7 +18,7 @@ import { pregameRecommendation } from "../lib/pregame-recommendation.js";
 import GameInfoModal from "../components/GameInfoModal.jsx";
 import PickProbabilities from "../components/PickProbabilities.jsx";
 import MarketCandidateComparison from "../components/MarketCandidateComparison.jsx";
-import MarketRecommendations, { currentMarketRecommendations, savedMarketRecommendations, resultLabel, marketModelLabel, validationLabel, MarketRecommendationPerformance } from "../components/MarketRecommendations.jsx";
+import MarketRecommendations, { currentMarketRecommendations, savedMarketRecommendations, resultLabel, marketModelLabel, validationLabel, MarketRecommendationPerformance, isPassRecommendation, PASS_TEXT } from "../components/MarketRecommendations.jsx";
 import MarketPickComparison from "../components/MarketPickComparison.jsx";
 import { ESTIMATE_MESSAGE, PROBABILITY_EXPLANATION } from "../lib/probability-copy.js";
 import BetSaveDialog from "../components/BetSaveDialog.jsx";
@@ -947,7 +947,12 @@ export function Game({ g, opts, wait, grades, lv, stale, generatedAt, year, toda
             : marketRecommendations.length > 0 ? "승패 계열 사전 픽 없음" : forecast?.headline || fallbackForecast}</b>
           {marketRecommendations.length > 0 && <span className="grid gap-1">
             {locked && <small>보존된 시장별 추천</small>}
-            {marketRecommendations.map(({item, result}) => <span key={`${item.selection_id}|${item.offer_id}`} className="rounded border border-rule2 px-2 py-0.5">
+            {marketRecommendations.map(({item, result}) => isPassRecommendation(item)
+              ? <span key={`${item.selection_id}|${item.offer_id}`} className="rounded border border-rule2 px-2 py-0.5 text-ink3">
+                <b>{item.market} {item.label} · 패스</b>
+                <small className="block">{PASS_TEXT}</small>
+              </span>
+              : <span key={`${item.selection_id}|${item.offer_id}`} className="rounded border border-rule2 px-2 py-0.5">
               <b>{item.market} {item.label} · {item.selection}</b> · <span className="tnum">{odds(item.odds)}배</span>
               <small className="block">{locked ? resultLabel(result, {compact: true}) : marketModelLabel(item.model)} · {validationLabel(item)}</small>
             </span>)}

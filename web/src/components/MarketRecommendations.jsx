@@ -112,6 +112,9 @@ export const marketModelLabel = (model) => ({
   ...LEAGUE_HANDICAP_LABELS,
 })[model] || model || '미제공';
 const ruleLabel = (item) => ({total_half:'총점 기준 미만/초과',handicap_half:'홈팀 핸디캡 적용 승패',handicap_3way:'홈팀 핸디캡 적용 승무패'})[item.settlement_rule] || '상품별 공식 결과';
+// 2026-12-16: odds-only picks are stored as passes (no validated edge), never as picks.
+export const isPassRecommendation = (item) => item?.recommendation_status === "pass";
+export const PASS_TEXT = "배당 대비 우위 근거 없음 · 시장 배당 기준";
 export const validationLabel = (item) => item.validation_status === "validated_profitable"
   ? "수익성 검증됨" : "수익성 미검증";
 
@@ -124,6 +127,7 @@ export function MarketRecommendationPerformance({ data }) {
     <b>언더오버 · 핸디캡 추천 성적</b>
     {Object.entries(data.by_market).map(([market,row]) => <p className="my-1" key={market}>{market}: {outcome(row)}</p>)}
     {Object.keys(data.by_market).length === 0 && <p className="my-1">새 정책의 사전 기록 수집 중 · 정산 성적 없음</p>}
+    {data.passes?.captured > 0 && <p className="my-1 text-ink3">패스(시장 배당 기준, 추천 아님 · 참고 집계): {outcome(data.passes)}</p>}
     {data.matched_m0_comparison?.m0_actual?.captured > 0 && <details><summary>같은 상품·가격의 M0 비교</summary>
       <p>M0: {outcome(data.matched_m0_comparison.m0_actual)}</p>
       <p>시장: {outcome(data.matched_m0_comparison.market)}</p>
@@ -137,7 +141,13 @@ export default function MarketRecommendations({ recommendations, onSelect, selec
   if (!recommendations.length) return null;
   return <section className="my-3 rounded border border-rule2 p-3" aria-label="핸디캡 · 언더오버 사전 픽">
     <h3 className="m-0 text-[13px] font-semibold">핸디캡 · 언더오버 사전 픽</h3>
-    {recommendations.map(({item, option, result, saved, capturedAt, generatedAt, comparisonVersion}) => <article className="mt-2 rounded border border-rule2 p-2 text-[12px] leading-6" key={`${item.selection_id}|${item.offer_id}`}>
+    {recommendations.map(({item, option, result, saved, capturedAt, generatedAt, comparisonVersion}) => isPassRecommendation(item)
+      ? <article className="mt-2 rounded border border-rule2 p-2 text-[12px] leading-6" key={`${item.selection_id}|${item.offer_id}`} data-recommendation-status="pass">
+        <b>{item.market} {item.label} · 패스</b>
+        <p className="my-1">{PASS_TEXT} · 자동 추천하지 않음</p>
+        <p className="my-1 text-ink3">참고: 시장 최유력 {item.selection} · {Number(item.odds).toFixed(2)}배{saved ? ` · 기록 ${capturedAt} · 참고 결과 ${resultLabel(result, {compact: true})}` : ""}</p>
+      </article>
+      : <article className="mt-2 rounded border border-rule2 p-2 text-[12px] leading-6" key={`${item.selection_id}|${item.offer_id}`}>
       <b>{item.market} {item.label} · {item.selection} · 배당 {Number(item.odds).toFixed(2)}배</b>
       <p className="my-1">{saved ? `보존된 경기 전 추천 · 기록 ${capturedAt} · ${resultLabel(result)} · ` : ""}{validationLabel(item)} · 기준점 {item.line} · 정산 {ruleLabel(item)}</p>
       <p className="my-1 text-ink3">선정 기준: {marketModelLabel(item.model)} · 출처 {Array.isArray(item.source_ids) && item.source_ids.length ? item.source_ids.map((source) => source === "proto_official_current_market" ? (saved ? "기록 당시 프로토 배당" : "현재 프로토 배당") : marketModelLabel(source)).join(", ") : "미제공"}
