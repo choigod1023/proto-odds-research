@@ -67,6 +67,9 @@ class GameRow:
     odds: list[float]   # 유효 배당만 (2개 또는 3개)
     result: str
     is_void: bool
+    # 한경기구매(단폴) 지정 여부. li.a11 의 span.ssp 툴팁 '한경기, 조합 구매 가능'.
+    # 기본값 False — 위치 인자로 만드는 기존 호출과 필드가 없는 옛 저장 행을 깨지 않는다.
+    single_eligible: bool = False
 
     @property
     def n_way(self) -> int:
@@ -382,6 +385,18 @@ def _clean_odds(text: str) -> float | None:
     return float(m.group(0)) if m else None
 
 
+def _single_eligible(ul) -> bool:
+    """li.a11 의 span.ssp 툴팁에 '한경기' 가 있으면 한경기구매 지정 경기다.
+
+    같은 칸의 span.bc(배당 변경 이력)·span.gn('중립경기 [...]') 툴팁은 세지 않는다.
+    """
+    for span in ul.select("li.a11 span.ssp"):
+        tip = " ".join(str(span.get(k) or "") for k in ("onmouseover", "title"))
+        if "한경기" in tip:
+            return True
+    return False
+
+
 def parse_rows(html: str, year: int, rnd: int) -> list[GameRow]:
     soup = BeautifulSoup(html, "html.parser")
     rows: list[GameRow] = []
@@ -435,6 +450,7 @@ def parse_rows(html: str, year: int, rnd: int) -> list[GameRow]:
             odds=odds,
             result=result,
             is_void=(result in VOID_RESULTS) or any(o <= 1.0 for o in odds),
+            single_eligible=_single_eligible(ul),
         ))
     return rows
 

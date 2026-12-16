@@ -177,6 +177,7 @@ def collect(previous_picks: dict | None = None,
                     "market": r.market_family, "label": r.market_label or "",
                     "n_way": r.n_way, "odds": [round(o, 2) for o in r.odds],
                     "result": r.result,
+                    "single_eligible": getattr(r, "single_eligible", False) is True,
                 }
                 for r in priced
             }
