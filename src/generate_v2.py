@@ -748,6 +748,17 @@ def _fixture_lambdas(
     return float(lh), float(la), lam[2] + "+등급보정"
 
 
+def _carry_single_eligible(game: dict, row) -> bool:
+    """한경기구매 지정을 경기 dict 에 싣고 그 행(게임번호)의 값을 돌려준다.
+
+    지정은 게임번호(마켓 행) 단위라 선택지마다 따로 싣는다. 경기 단위 값은
+    '지정된 마켓이 하나라도 있는가' 다. 필드가 없는 옛 행은 False 로 본다.
+    """
+    row_single = getattr(row, "single_eligible", False) is True
+    game["single_eligible"] = bool(game.get("single_eligible")) or row_single
+    return row_single
+
+
 def _lambda_fields(lam) -> dict:
     """마켓·홈승률·스코어 전망이 공유할 원본 정밀도의 λ 필드."""
     return {
@@ -1545,6 +1556,7 @@ def main() -> int:
                 "score": None, "결과": None,
                 "options": []})
             g.pop("no_odds", None)
+            row_single = _carry_single_eligible(g, r)
             if settled:
                 g["status"] = "정산"
                 # 점수·승패는 경기당 한 번만 잡으면 된다. 여러 마켓 행 중
@@ -1595,6 +1607,7 @@ def main() -> int:
                     "연구전용": True,
                     "괴리": (None if gap is None else round(gap, 4)),
                     "게임번호": r.game_no,
+                    "single_eligible": row_single,
                     "적중": (None if not settled else _hit(nw, r.result, i)),
                 })
 
