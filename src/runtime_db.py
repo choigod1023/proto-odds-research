@@ -862,7 +862,8 @@ class RuntimeDatabase(DatasetStore):
         with self.transaction() as connection:
             now = self._next_artifact_stamp(connection, name)
             if name == "today_combo":
-                from recommendation_history import POLICY, capture_history, settle_history, stamp, attach_official_scores
+                from recommendation_history import (POLICY, attach_official_scores, capture_history,
+                                                    performance, settle_history, stamp)
                 old = connection.execute("SELECT payload_json FROM artifacts WHERE name=?", (name,)).fetchone()
                 previous = json.loads(old["payload_json"]) if old else {}
                 incoming_at, old_at = stamp(payload.get("generated_at")), stamp(previous.get("generated_at"))
@@ -872,8 +873,10 @@ class RuntimeDatabase(DatasetStore):
                 history = capture_history(payload, previous, datetime.fromisoformat(now))
                 from per_event_shadow import capture as capture_event_shadow
                 price_payload = json.loads(prices["payload_json"]) if prices else {}
-                payload = {**payload, "recommendation_policy": POLICY, "recommendation_history": attach_official_scores(settle_history(
-                    history, price_payload, datetime.fromisoformat(now)), connection),
+                settle_history(history, price_payload, datetime.fromisoformat(now))
+                payload = {**payload, "recommendation_policy": POLICY,
+                    "recommendation_history": attach_official_scores(history, connection),
+                    "recommendation_performance": performance(history),
                     "per_event_shadow": capture_event_shadow(
                         payload, previous, price_payload, datetime.fromisoformat(now))}
                 summary = {key: value for key, value in payload.items()

@@ -151,7 +151,7 @@ function signalNarrative(prediction, signals, state) {
   if (state === "일치") {
     return signalNames(supporting) + "에서 모두 " + particle(picked, ["이", "가"]) + " 앞선다. " +
       (reversal ? "역배 전환 관문도 같은 방향을 가리켜 최종 픽을 교체했다."
-        : "최근 기록도 최종 추천인 " + picked + " 쪽을 뒷받침한다.");
+        : "최근 기록도 모델이 고른 " + picked + " 쪽을 뒷받침한다.");
   }
   if (state === "엇갈림") {
     return signalNames(supporting) + "에서는 " + particle(picked, ["이", "가"]) + " 앞서고, " + signalNames(opposing) + "에서는 " + particle(opponent, ["이", "가"]) + " 낫다. " +
@@ -161,7 +161,7 @@ function signalNarrative(prediction, signals, state) {
   if (state === "반대") {
     return "확인되는 최근 기록은 " + particle(opponent, ["이", "가"]) + " 앞선다. " +
       (reversal ? "전환 픽과 반대되는 자료이므로 위험 신호로 함께 남긴다."
-        : "최종 추천과 반대되는 자료이므로 위험 신호로 함께 남긴다.");
+        : "모델 선택과 반대되는 자료이므로 위험 신호로 함께 남긴다.");
   }
   return reversal
     ? "비교할 최근 기록은 부족하다. 구조 모델 전환 관문으로 " + picked + " 쪽을 최종 선택했지만 표시 확률은 해당 역배의 시장확률이다."
@@ -400,8 +400,8 @@ function expectedFlowSentence(game, prediction) {
   }
   const side = prediction?.side;
   if (!side) return prediction?.modelAvailable
-    ? "경기 모델 추천 기준을 통과한 선택이 없다. 경기 모델 추천에서 제외한다."
-    : "이 경기에는 모델확률이 없다. 경기 모델 추천에서 제외한다.";
+    ? "패스 · 모델 기준을 통과한 선택이 없다."
+    : "패스 · 모델 확률이 없다.";
   const isHome = side === game?.home;
   const ownForm = isHome ? game?.form_home : game?.form_away;
   const ownRecord = isHome ? ownForm?.home : ownForm?.away;

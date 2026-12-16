@@ -17,9 +17,9 @@ def feed(**changes):
             "odds": {"105": {"10": [2.3, 1.55]}}}
 
 
-def loader(monkeypatch, live, picks=None):
+def loader(monkeypatch, live, picks=None, grades=None):
     values = {"live_odds": live, "picks_v2": picks or {},
-              "loss_grades": {"odds_bins": []},
+              "loss_grades": grades or {"odds_bins": []},
               "today": {"generated_at": "2026-09-02T01:00:00Z", "rounds": []}}
     calls = []
 
@@ -81,3 +81,63 @@ def test_build_reports_actual_source_time(monkeypatch):
     assert payload["source_generated_at"] == "2026-09-05T09:55:00+09:00"
     assert payload["candidate_source"] == "live_odds"
     assert "today" not in calls
+
+
+GRADES = {
+    "market_bins": [{"fam": "승무패", "bin": "1.0-1.3", "roi": -0.065}],
+    "odds_bins": [{"bin": "1.0-1.3", "roi": -0.09},
+                  {"bin": "1.3-1.5", "roi": -0.10},
+                  {"bin": "1.5-1.8", "roi": -0.11},
+                  {"bin": "3.0-5.0", "roi": -0.25},
+                  {"bin": "5.0+", "roi": -0.30}],
+}
+
+
+def test_loss_choice_prioritizes_confirmed_single_before_two_lower_prices(monkeypatch):
+    live = feed(odds=[1.5, 2.3], 한경기구매=True)
+    markets = live["markets"]["105"]
+    markets["11"] = dict(markets["10"], home="NC", odds=[1.25, 3.5], 한경기구매=False)
+    markets["12"] = dict(markets["11"], home="KT")
+    loader(monkeypatch, live, grades=GRADES)
+    monkeypatch.setattr(today_combo, "load_artifact", lambda *args: None)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW
+
+    monkeypatch.setattr(today_combo, "datetime", Clock)
+    payload = today_combo.build()
+    assert len(payload["candidates"]) == 3
+    assert all(c["recommendation_status"] == "pass" for c in payload["candidates"])
+    assert today_combo.pick_legs(payload["candidates"], ["1.0-1.3", "1.0-1.3"]) is None
+    assert payload["plans"] == [] and payload["solo"] is None
+    assert payload["loss_choice"]["legs"] == 1
+    assert payload["loss_choice"]["picks"][0]["game_no"] == "10"
+    assert payload["loss_choice"]["historical_expected_roi"] == -0.10
+    del markets["10"]["한경기구매"]
+    choice = today_combo.build()["loss_choice"]
+    assert choice["legs"] == 2
+    assert {c["game_no"] for c in choice["picks"]} == {"11", "12"}
+    assert choice["historical_expected_roi"] == -0.1719
+
+
+def test_loss_choice_prefers_market_band_and_requires_distinct_games_in_one_round(monkeypatch):
+    live = feed(market="승무패", odds=[1.30, 4.5, 7.5])
+    loader(monkeypatch, live)
+    offers = today_combo.legs_today(NOW, research=True)
+    fav = next(c for c in offers if c["is_market_favorite"])
+    assert today_combo.loss_choice(offers, GRADES) is None
+    assert today_combo.loss_choice([fav, dict(fav, game_no=11)], GRADES) is None
+    other = dict(fav, event_key="다른 경기", game_no=11, round=106)
+    assert today_combo.loss_choice([fav, other], GRADES) is None
+    single = dict(fav, single_eligible=True)
+    other_single = dict(single, market="승패", n_way=2, odds=1.2)
+    choice = today_combo.loss_choice([other_single, single], GRADES)
+    assert choice["actual_odds"] == 1.30
+    assert choice["historical_expected_roi"] == -0.065
+    assert today_combo.loss_choice([single], {}) is None
+    for price in (5, 5.01):
+        assert today_combo.loss_choice([dict(single, odds=price)], GRADES) is None
+    for changes in ({"market": "핸디캡"}, {"is_market_favorite": False}, {"market_gap": 0}):
+        assert today_combo.loss_choice([dict(single, **changes)], GRADES) is None

@@ -1,5 +1,5 @@
 import { gradeOf } from "./fmt.js";
-import { eligibleFinalSelections, finalRecommendedSelection,
+import { isPassRecommendation, eligibleFinalSelections, finalRecommendedSelection,
   hitProbabilityOf, marketOnlyRecommendedSelection,
   qualifiedUnderdogSelections, recommendationPriority } from "./recommendation-policy.js";
 import { canApplyDecisionProbability, resolveDecisionOption, isAuthorizedTipsterPolicy,
@@ -77,7 +77,9 @@ export function dailyRecommendationDecisions(candidates = []) {
     const preferred = recommendationPriority(selection) === 1;
     const rank = rankBySelection.get(selection) || null;
     let reason;
-    if (!eligibleSet.has(selection)) {
+    if (isPassRecommendation(selection)) {
+      reason = "패스 · 프로토 마진을 넘는 우위 미확인";
+    } else if (!eligibleSet.has(selection)) {
       reason = "자동 추천 안전조건을 통과하지 못했다.";
     } else if (!(hit >= DAILY_HIGHLIGHT_MIN_HIT)) {
       reason = `예상 적중 ${Number.isFinite(hit) ? `${(hit * 100).toFixed(1)}%` : "계산 불가"}로 55% 기준에 미달했다.`;
@@ -99,8 +101,12 @@ export function dailyRecommendationDecisions(candidates = []) {
   });
 }
 
-/** 실제 운영 추천: 55%/1.50 이상. 리그별 최소 개수와 저배당 보충 없음. */
 export function dailyHighlightedSelections(candidates = []) {
+  return probabilityHighlights(candidates).filter((row) => !isPassRecommendation(row));
+}
+
+// Preserve the historical 55% / 1.50 rule independently of current publication.
+function probabilityHighlights(candidates) {
   return eligibleFinalSelections(candidates).filter((selection) =>
     hitProbabilityOf(selection) >= DAILY_HIGHLIGHT_MIN_HIT && hitProbabilityOf(selection) < 1
     && recommendationPriority(selection) === 1).sort(recommendationRank);
@@ -108,13 +114,13 @@ export function dailyHighlightedSelections(candidates = []) {
 
 /** 과거 게시물은 당시 정책으로 복원한다. 새 기준으로 소급 추천하지 않는다. */
 export function historicalHighlightedSelections(candidates, policy) {
-  if (policy === DAILY_RECOMMENDATION_POLICY) return dailyHighlightedSelections(candidates);
+  if (policy === DAILY_RECOMMENDATION_POLICY) return probabilityHighlights(candidates);
   if (policy === "daily-p60-o150-v2") {
-    return dailyHighlightedSelections(candidates).filter((row) => hitProbabilityOf(row) >= .60
+    return probabilityHighlights(candidates).filter((row) => hitProbabilityOf(row) >= .60
       && Number(row.odds ?? row["배당"]) < 2.2);
   }
   if (policy === "daily-p55-o150-v3") {
-    return dailyHighlightedSelections(candidates).filter((row) => Number(row.odds ?? row["배당"]) < 2.2);
+    return probabilityHighlights(candidates).filter((row) => Number(row.odds ?? row["배당"]) < 2.2);
   }
   return legacyDailyHighlightedSelections(candidates.filter((row) => Number(row.odds ?? row["배당"]) < 2.2));
 }

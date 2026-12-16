@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
-import { eligibleAutoSelections, eligibleFinalSelections, finalRecommendedSelection,
+import { recommendationAllowed, isPassRecommendation, eligibleAutoSelections, eligibleFinalSelections, finalRecommendedSelection,
   hitProbabilityOf, MAX_AUTO_ODDS, MIN_AUTO_ODDS, PREFERRED_AUTO_ODDS,
   qualifiedUnderdogSelections, recommendationPriority,
   UPSET_MAX_MODEL_GAP, UPSET_MAX_MODEL_PROBABILITY, UPSET_MAX_ODDS,
   UPSET_MIN_MARKET_PROBABILITY, UPSET_MIN_MODEL_GAP, UPSET_MIN_MODEL_PROBABILITY,
   UPSET_MIN_ODDS } from "./recommendation-policy.js";
 import { lessBadPick } from "./fmt.js";
+
+for (const modelId of ["shin-market-anchor-v1", "tipster-vote-v1", "market90-tipster10-v2",
+  "mlb-market90-tipster10-v1", "featured-pregame-v1", "unknown", null]) {
+  assert.equal(recommendationAllowed(modelId), false);
+  assert.equal(isPassRecommendation({model:{operating_version:modelId}, automatic_recommendation:true}), true);
+}
 
 const choice = (sel, odds, probability, market = "승패") => ({
   event_key: "game-a",

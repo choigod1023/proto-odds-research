@@ -322,9 +322,14 @@ def test_latest_pregame_revision_is_settled_idempotently_and_tallied(tmp_path):
     assert records[event_id]["result"] == "hit"
     assert records[event_id]["score_forecast"]["status"] == "shadow"
     tally = tally_prediction_records(records)
-    assert tally["n"] == 1
-    assert tally["wins"] == 1
-    assert tally["roi"] == pytest.approx(0.65)
+    assert records[event_id]["recommendation_status"] == "pass"
+    assert records[event_id]["automatic_recommendation"] is False
+    assert tally["n"] == 0 and tally["roi"] is None
+    assert tally["passes"]["wins"] == 1
+    assert tally["passes"]["roi"] == pytest.approx(0.65)
+    mixed = tally_prediction_records({**records, "old": {"result": "miss", "odds": 1.5}})
+    assert mixed["n"] == 1 and mixed["roi"] == -1
+    assert mixed["passes"] == tally["passes"]
 
     correction = runtime.settle_latest(
         event_id,

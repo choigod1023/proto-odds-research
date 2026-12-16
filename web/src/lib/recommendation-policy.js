@@ -1,3 +1,17 @@
+// Mirror src/recommendation_policy.py. Cite preregistered evidence beside
+// each entry (settled n >= 300 and ROI 95% CI lower bound > 0).
+const RECOMMENDATION_ALLOWLIST = new Set();
+export const recommendationAllowed = (modelId) => RECOMMENDATION_ALLOWLIST.has(modelId);
+
+// A frozen record describes the policy at capture, never a new recommendation.
+export function isPassRecommendation(item, saved = false) {
+  return item?.recommendation_status === "pass" || item?.candidate_only === true ||
+    item?.automatic_recommendation === false || (!saved && !recommendationAllowed(
+      item?.selection_policy || item?.decision_model || item?.model_id ||
+      item?.model?.selection_policy || item?.model?.operating_version || item?.model || item?.version
+    ));
+}
+
 export const PREFERRED_AUTO_ODDS = 1.5;
 // 호환용 별칭. 1.50은 더 이상 제외 하한이 아니라 1순위 경계다.
 export const MIN_AUTO_ODDS = 1.5;

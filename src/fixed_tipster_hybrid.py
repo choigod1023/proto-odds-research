@@ -205,4 +205,8 @@ def apply(game, info):
     game["probability_pipeline"].update(operating_version=VERSION, policy_authorized=True,
         status="operational", affects_probability=False, affects_selection=True,
         reason="user_authorized_unvalidated", artifact_hash=None, allowlisted=False)
+    from recommendation_policy import recommendation_fields
+    publication = recommendation_fields(VERSION)
+    game["tipster_hybrid"].update(publication)
+    sides[selected].update(publication)
     return sides[selected]

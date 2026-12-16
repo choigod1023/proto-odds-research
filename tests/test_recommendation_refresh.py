@@ -24,6 +24,15 @@ def test_reason_distinguishes_status_changes():
     assert recommendation_refresh._reason(old, status) == "recommendation_status_changed"
 
 
+def test_loss_choice_revision_ignores_price_but_tracks_offer():
+    old = {"loss_choice": {"picks": [{"round": 2, "game_no": 5, "odds": 1.25}]}}
+    new = json.loads(json.dumps(old))
+    new["loss_choice"]["picks"][0]["odds"] = 1.28
+    assert recommendation_refresh._reason(old, new) == "prices_recalculated"
+    new["loss_choice"]["picks"][0]["game_no"] = 6
+    assert recommendation_refresh._reason(old, new) == "live_market_pick_changed"
+
+
 def test_failure_is_nonzero(monkeypatch):
     def fail():
         raise ValueError('broken source')

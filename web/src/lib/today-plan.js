@@ -1,4 +1,4 @@
-import { eligibleFinalSelections } from "./recommendation-policy.js";
+import { eligibleFinalSelections, isPassRecommendation } from "./recommendation-policy.js";
 import { refreshEvolutionarySelector } from "./evolutionary-selector.js";
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
@@ -158,7 +158,7 @@ function correlationStress(probabilities) {
 }
 
 export function pickNextLegs(candidates, bins, year, target = null) {
-  const eligible = eligibleFinalSelections(candidates);
+  const eligible = eligibleFinalSelections(candidates).filter((row) => !isPassRecommendation(row, true));
   const pools = bins.map((bin) => candidatePool(eligible, bin, year));
   if (pools.some((pool) => !pool.length)) return null;
   const lower = target ? Number(target) * 0.95 : 0;
@@ -301,10 +301,12 @@ export function recommendationFromPlans(plans) {
   const available = (plans || []).filter((plan) => plan?.ok);
   if (!available.length) return { action: "none", target: null, index: -1,
     why: "현재 선택 가능한 경기로 구성할 조합이 없다" };
-  const positive = available.filter((plan) => plan.has_validated_edge === true &&
+  const eligible = available.filter((plan) => !isPassRecommendation(plan)
+    && plan.picks?.length && plan.picks.every((row) => !isPassRecommendation(row)));
+  const positive = eligible.filter((plan) => plan.has_validated_edge === true &&
     plan.validated_uncertainty_available === true &&
     metricNumber(plan, "conservative_expected_roi", -99) > 0);
-  const challenge = available.filter((plan) =>
+  const challenge = eligible.filter((plan) =>
     metricNumber(plan, "target", 99) <= DAILY_CHALLENGE_MAX_TARGET &&
     metricNumber(plan, "correlation_stress_expected_roi", -99) >= DAILY_CHALLENGE_MIN_ROI &&
     metricNumber(plan, "correlation_stress_hit_est", 0) >=
@@ -378,7 +380,9 @@ export function challengeOptions(plans, budget, desiredTarget = 3) {
     Math.min(dayBudget, Math.max(1000, Math.floor(dayBudget * ratio / 1000) * 1000))))];
   const available = (plans || []).map((plan, index) => ({ plan, index })).filter(({ plan }) => {
     const odds = Number(plan?.actual_odds);
-    return plan?.ok && Number.isFinite(odds) && odds > 1;
+    return plan?.ok && !isPassRecommendation(plan, true)
+      && !plan.picks?.some((pick) => isPassRecommendation(pick, true))
+      && Number.isFinite(odds) && odds > 1;
   });
   if (!available.length) return [];
 
@@ -484,8 +488,9 @@ export function nextTodayRefreshDelay(
   const waitLimit = Number.isFinite(maxWait) && maxWait > 0
     ? maxWait : MAX_TODAY_RECHECK_MS;
   if (!today) return waitLimit;
-  const nextKickoff = futureCandidatesInWindow(today, now).candidates
+  const nextKickoff = [...futureCandidatesInWindow(today, now).candidates, ...(today.loss_choice?.picks || [])]
     .map((candidate) => kickoffTime(candidate, today.year))
+    .filter((time) => time > now)
     .sort((a, b) => a - b)[0];
   const wakeAt = Number.isFinite(nextKickoff) ? nextKickoff : nextKstMidnight(now);
   // 시작 시각과 같은 밀리초에 경계 판정이 흔들리지 않도록 1초 뒤에 갱신한다.

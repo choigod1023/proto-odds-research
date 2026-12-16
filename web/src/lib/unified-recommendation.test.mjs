@@ -264,13 +264,14 @@ const memberships = buildTodayMemberships({
   ],
 });
 const membership = memberships.get(selectionKey(home, game.round));
-assert.equal(membership.recommended, true,
-  "조합 포함 여부가 아니라 경기별 최종 후보 자체를 추천으로 표시한다");
+assert.equal(membership.recommended, false,
+  "과거 기준을 통과해도 자동 추천하지 않는다");
 assert.equal(membership.display.parts.length, 4,
   "추천 확률·배당·불확실성·데이터 상태를 복합 표시한다");
 assert.equal(memberships.size, 1, "별도 후보 행이 아니라 같은 판정 키로 통합한다");
 
-const rankedHighlights = dailyHighlightedSelections(Array.from({ length: 8 }, (_, index) => ({
+const historicalV4 = (rows) => historicalHighlightedSelections(rows, "daily-p55-o150-unbounded-v4");
+const rankedHighlights = historicalV4(Array.from({ length: 8 }, (_, index) => ({
   ...alignedToday.candidates[0],
   event_key: `event-${index}`,
   game_no: String(index),
@@ -284,45 +285,29 @@ assert.equal(historicalHighlightedSelections(rankedHighlights, "daily-p55-o150-v
 assert.equal(rankedHighlights.length, 8, "리그별 개수 보충 없이 55% 이상만 남긴다");
 assert.deepEqual(rankedHighlights.map((row) => Number(row.predicted_hit_prob.toFixed(2))),
   [0.62, 0.61, 0.60, 0.59, 0.58, 0.57, 0.56, 0.55]);
-const strongHighlights = dailyHighlightedSelections([0.72, 0.69, 0.66, 0.60].map((probability, index) => ({
+const strongHighlights = historicalV4([0.72, 0.69, 0.66, 0.60].map((probability, index) => ({
   ...alignedToday.candidates[0], event_key: `strong-${index}`, game_no: `s-${index}`,
   league: "MLB", odds: 1.6 + index * 0.01, predicted_hit_prob: probability,
 })));
 assert.equal(strongHighlights.length, 4, "조건을 통과하면 개수 제한 없이 추천한다");
-assert.equal(dailyHighlightedSelections([{
+assert.equal(historicalV4([{
   ...alignedToday.candidates[0], predicted_hit_prob: 0.5499,
 }]).length, 0, "최종 예상 적중확률 55% 미만은 하이라이트하지 않는다");
 for (const [odds, count] of [[1.49, 0], [1.5, 1], [2.1999, 1], [2.2, 1], [3.5, 1], [Infinity, 0]]) {
-  assert.equal(dailyHighlightedSelections([{
+  assert.equal(historicalV4([{
     ...alignedToday.candidates[0], predicted_hit_prob: .60, odds,
   }]).length, count, `추천 배당 경계 ${odds}`);
 }
 const highPrice = { ...alignedToday.candidates[0], odds: 3.5, predicted_hit_prob: .55 };
-assert.equal(dailyHighlightedSelections([highPrice]).length, 1);
-assert.equal(dailyHighlightedSelections([{ ...highPrice, predicted_hit_prob: .40 }]).length, 0);
+assert.equal(historicalV4([highPrice]).length, 1);
+assert.equal(historicalV4([{ ...highPrice, predicted_hit_prob: .40 }]).length, 0);
 assert.equal(historicalHighlightedSelections([highPrice], "daily-p60-o150-v2").length, 0);
 assert.equal(historicalHighlightedSelections([highPrice], "daily-p55-o150-v3").length, 0);
-const explained = dailyRecommendationDecisions([
-  ...strongHighlights,
-  { ...alignedToday.candidates[0], event_key: "weak", game_no: "weak",
-    league: "MLB", odds: 1.7, predicted_hit_prob: 0.54 },
-  { ...alignedToday.candidates[0], event_key: "third", game_no: "third",
-    league: "J1리그", odds: 1.7, predicted_hit_prob: 0.59 },
-  { ...alignedToday.candidates[0], event_key: "j1-a", game_no: "j1-a",
-    league: "J1리그", odds: 1.7, predicted_hit_prob: 0.64 },
-  { ...alignedToday.candidates[0], event_key: "j1-b", game_no: "j1-b",
-    league: "J1리그", odds: 1.7, predicted_hit_prob: 0.62 },
-  { ...alignedToday.candidates[0], event_key: "j1-c", game_no: "j1-c",
-    league: "J1리그", odds: 1.7, predicted_hit_prob: 0.61 },
-]);
-assert.match(explained.find((row) => row.selection.event_key === "strong-3").reason,
-  /55% 이상.*조건을 통과/);
-assert.match(explained.find((row) => row.selection.event_key === "weak").reason,
-  /55% 기준에 미달/);
-assert.match(explained.find((row) => row.selection.event_key === "third").reason,
-  /55% 이상.*조건을 통과/);
-assert.match(explained.find((row) => row.recommended).counterReason,
-  /양의 기대수익이 검증된 것은 아니며/);
+assert.deepEqual(dailyHighlightedSelections([...strongHighlights, highPrice]), []);
+for (const row of dailyRecommendationDecisions(strongHighlights)) {
+  assert.equal(row.recommended, false);
+  assert.match(row.reason, /패스/);
+}
 
 const nonDefaultMarket = {
   ...away, selection_id: "sel_total", offer_id: "off_total",
@@ -343,11 +328,11 @@ const datedCandidates = ["09.05(토) 18:00", "09.06(일) 02:00"].flatMap((date, 
     event_key: `${dayIndex}-${index}`, game_no: `${dayIndex}-${index}`,
     predicted_hit_prob: p,
   })));
-const datedHighlights = dailyHighlightedSelections(datedCandidates);
+const datedHighlights = historicalV4(datedCandidates);
 assert.equal(datedHighlights.length, 8, "각 날짜에서 조건을 통과한 후보만 추천한다");
 assert.equal(datedHighlights.filter((row) => row.date.startsWith("09.05")).length, 4);
 datedCandidates[1].kickoff_at = "2026-09-05T09:00:00Z";
-assert.equal(dailyHighlightedSelections(datedCandidates).length, 8,
+assert.equal(historicalV4(datedCandidates).length, 8,
   "킥오프 표현과 관계없이 동일 조건을 적용한다");
 
 const recoveryNow = Date.parse("2026-09-05T10:00:00+09:00");

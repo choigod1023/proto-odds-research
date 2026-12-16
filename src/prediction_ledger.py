@@ -24,6 +24,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Mapping
 
+from recommendation_policy import recorded_recommendation_fields
 from ai_decision import event_id as decision_event_id
 from ai_decision import validate_decision_snapshot
 
@@ -359,6 +360,7 @@ class PredictionLedger:
     @staticmethod
     def _prediction_payload(snapshot: Mapping[str, Any]) -> dict[str, Any]:
         return {
+            **recorded_recommendation_fields(snapshot),
             "action": snapshot.get("action"),
             "selection_id": snapshot.get("selection_id"),
             "offer_id": snapshot.get("offer_id"),

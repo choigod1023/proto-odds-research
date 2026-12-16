@@ -24,6 +24,8 @@ from recommendation_policy import (
     automatic_selection_exclusion_reason,
     qualified_underdog,
     recommendation_priority,
+    recommendation_fields,
+    recorded_recommendation_fields,
     underdog_score,
 )
 from internal_probability import OPERATING_VERSION as INTERNAL_OPERATING_VERSION
@@ -326,6 +328,8 @@ def choose_market_reference(options: list[dict]) -> dict | None:
     favorite_by_market: dict[tuple, float] = {}
     for option in options:
         # 같은 문서를 재계산할 때 예전 배당에서 붙은 제외 사유가 남지 않게 한다.
+        for field in recorded_recommendation_fields(option):
+            option.pop(field)
         option.pop("제외", None)
         option.pop("추천점수", None)
         option.pop("예상적중확률", None)
@@ -383,12 +387,14 @@ def choose_market_reference(options: list[dict]) -> dict | None:
         option for option in eligible if option.get("추천우선순위") == "primary"
     ]
     pool = primary or eligible
-    return max(pool, key=lambda option: (
+    best = max(pool, key=lambda option: (
         hit_probability(option) or 0.0,
         _number(option.get("시장확률")) or 0.0,
         -(_number(option.get("배당")) or 999.0),
         str(option.get("selection_id") or ""),
     ))
+    best.update(recommendation_fields(OPERATING_MODEL_VERSION))
+    return best
 
 
 def _usage(consumer: str, status: str) -> str:
@@ -621,6 +627,11 @@ def build_decision_snapshot(
     final = _number(selected.get("최종확률")) if selected else None
     applied = bool(selected and selected.get("AI반영") is True)
     pipeline = game.get("probability_pipeline") or {}
+    # Keep the direction for forward scoring independently of publication.
+    model_id = pipeline.get("selection_policy") or pipeline.get("operating_version") or OPERATING_MODEL_VERSION
+    publication = recommendation_fields(model_id) if selected else {}
+    if selected:
+        selected.update(publication)
     action = "market_reference" if selected and market is not None else "withhold"
     reversed_pick = selected and selected.get("추천우선순위") == "reversal"
     built_at = built_at or as_of
@@ -648,11 +659,12 @@ def build_decision_snapshot(
         "decision_id": _stable_id(
             "dec", event_id(game), selected.get("selection_id") if selected else "withhold",
             selected.get("offer_id") if selected else None,
-            as_of, input_hash, OPERATING_MODEL_VERSION,
+            as_of, input_hash, OPERATING_MODEL_VERSION, publication.get("recommendation_status"),
         ),
         "event_id": event_id(game),
         "as_of": as_of,
         "action": action,
+        **publication,
         "selection_id": selected.get("selection_id") if selected else None,
         "offer_id": selected.get("offer_id") if selected else None,
         "input_revision_hash": input_hash,

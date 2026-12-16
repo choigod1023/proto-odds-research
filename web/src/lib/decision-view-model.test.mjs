@@ -123,7 +123,7 @@ test("실시간 중계가 시작돼도 저장된 사전 선택과 확률을 유�
   assert.equal(decision.action, "market_reference");
   assert.equal(decision.option, option);
   assert.equal(decision.probability.final, snapshot.probability.market);
-  assert.equal(decisionLabel(decision), "예상 적중 비교");
+  assert.equal(decisionLabel(decision), "패스");
 });
 
 test("중복 단계나 근거 id는 조용히 합치지 않고 계약 오류로 보류한다", () => {
@@ -167,7 +167,7 @@ test("operational 문자열과 통과 표식만으로는 미승격 artifact가 �
   assert.equal(decision.probability.final, .62);
   assert.equal(decision.probability.aiDeltaApplied, 0);
   assert.equal(decision.probability.basis, "shin_market");
-  assert.equal(decisionLabel(decision), "예상 적중 비교");
+  assert.equal(decisionLabel(decision), "패스");
 });
 
 test("정책 승인만 받은 내부요인 운영식은 감사 표식만 남기고 시장확률로 복귀한다", () => {
@@ -281,10 +281,10 @@ test("1.50 미만이어도 시장 최유력 방향을 유지한다", () => {
   );
   assert.equal(decision.action, "market_reference");
   assert.equal(decision.probability.final, .62);
-  assert.equal(decision.recommendationEligible, true);
-  assert.equal(decision.recommendationPriority, "fallback");
-  assert.deepEqual(decision.gateCodes, ["lower_odds_fallback"]);
-  assert.equal(decisionLabel(decision), "예상 적중 비교 · 1.50 미만 저배당");
+  assert.equal(decision.recommendationEligible, false);
+  assert.equal(decision.recommendationPriority, null);
+  assert.deepEqual(decision.gateCodes, ["not_auto_recommendable"]);
+  assert.equal(decisionLabel(decision), "패스");
 });
 
 test("1.50 이상 우선 정책과 다른 구형 스냅샷은 새 원장 기록을 기다린다", () => {

@@ -1,4 +1,5 @@
 import { repriceGameOdds } from "./live-odds.js";
+import { isPassRecommendation } from "./recommendation-policy.js";
 import { dailyHighlightedSelections } from "./unified-recommendation.js";
 
 const KST_DATE = new Intl.DateTimeFormat("en-CA", {
@@ -46,7 +47,7 @@ export function slipRows(games, liveOdds, now = new Date(), todayPicks = null) {
     const recommended = Array.isArray(todayPicks) ? null
       : dailyHighlightedSelections([current["추천"] || game["추천"]].filter(Boolean))[0] || null;
     const isRecommended = (option) => Array.isArray(todayPicks)
-      ? todayPicks.some((pick) => sameProtoSelection(pick, option, current.round))
+      ? todayPicks.some((pick) => !isPassRecommendation(pick) && sameProtoSelection(pick, option, current.round))
       : !!recommended && (
         (recommended.selection_id && option.selection_id === recommended.selection_id) ||
         (recommended["게임번호"] && String(option["게임번호"]) === String(recommended["게임번호"]) &&

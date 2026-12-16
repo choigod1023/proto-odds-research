@@ -2,6 +2,10 @@ import test from 'node:test';import assert from 'node:assert/strict';import {ove
 import {accuracyTime} from './overall-accuracy.js';
 const record=(id,result='pending')=>({prediction_snapshot_id:id,result,selection_id:id,market:'승패',selection:'홈'});
 const data=(records,live=[])=>({prediction_performance:{scope:'all_ledger_predictions',records},live});
+test('passes remain in history and have separate totals',()=>{
+ const s=overallAccuracy(data({old:record('old','miss'),p:{...record('p','hit'),recommendation_status:'pass'}}));
+ assert.equal(s.rate,0);assert.equal(s.total,1);assert.equal(s.passes.hit,1);assert.equal(s.rows.length,2);
+});
 test('all-history settled results include predictions outside current game window',()=>{
  const s=overallAccuracy(data({old:record('old','hit'),lost:record('lost','miss'),void:record('void','void'),pending:record('pending')}));
  assert.equal(s.rate,.5);assert.equal(s.settled,2);assert.equal(s.void,1);assert.equal(s.pending,1);

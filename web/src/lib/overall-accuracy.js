@@ -26,7 +26,7 @@ export function overallAccuracy(data) {
   for(const record of records.values()) {
     const id=record?.prediction_snapshot_id;
     if(!id || seen.has(id)) continue;
-    seen.add(id);result.total++;
+    seen.add(id);
     if(record.captured_at && (!result.from || record.captured_at<result.from)) result.from=record.captured_at;
     let state=record.result, provisional=false;
     if(!['hit','miss','void'].includes(state)) {
@@ -37,15 +37,18 @@ export function overallAccuracy(data) {
         state=candidates[0].state;provisional=candidates[0].source==='score';
       }
     }
-    result[['hit','miss','void'].includes(state)?state:'pending']++;
-    if(provisional && ['hit','miss'].includes(state)) result.provisional++;
+    const pass = record.recommendation_status === 'pass';
+    const counts = pass ? (result.passes ??= {hit:0,miss:0,void:0,pending:0,total:0}) : result;
+    counts.total++;
+    counts[['hit','miss','void'].includes(state)?state:'pending']++;
+    if(!pass && provisional && ['hit','miss'].includes(state)) result.provisional++;
     const linked=games.get(id)||[];
     // Metadata only from this exact revision, never an unrelated current pick.
     const fixture=record.fixture||{};
     const unique=key=>{const values=[...new Set(linked.map(g=>g[key]).filter(v=>v!=null&&v!==''))];return values.length===1?values[0]:null;};
     const meta=Object.fromEntries(['sport','league','home','away','year','date'].map(key=>[key,fixture[key]??unique(key)]));
     const kickoff=record.kickoff || (meta.year && scheduledAt(meta)!=null ? new Date(scheduledAt(meta)).toISOString():null);
-    result.rows.push({...meta,id,kickoff,selection:record.selection,market:record.market,label:record.label,
+    result.rows.push({...meta,pass,id,kickoff,selection:record.selection,market:record.market,label:record.label,
       odds:record.odds,captured_at:record.captured_at,settled_at:record.settled_at,
       state:['hit','miss','void'].includes(state)?state:'pending',provisional});
   }
@@ -53,6 +56,7 @@ export function overallAccuracy(data) {
   result.rate=result.settled?result.hit/result.settled:null;
   const groups=new Map();
   for(const row of result.rows){
+    if(row.pass) continue;
     const key=row.sport||'unknown';
     if(!groups.has(key)) groups.set(key,{sport:key,hit:0,miss:0,void:0,pending:0,provisional:0,total:0});
     const group=groups.get(key);group[row.state]++;group.total++;if(row.provisional)group.provisional++;

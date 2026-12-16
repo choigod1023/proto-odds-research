@@ -20,7 +20,7 @@ test('a pass item renders as 패스 without a recommended side or select button'
     for (const detailOnly of [false, true]) {
       const html = renderToStaticMarkup(createElement(Game,{g,opts:options,wait:false,onSaveBet:()=>{},detailOnly}));
       assert.match(html, /언더오버 U 2\.5 · 패스/);
-      assert.match(html, /배당 대비 우위 근거 없음/);
+      assert.match(html, /프로토 마진을 넘는 우위 미확인/);
       assert.doesNotMatch(html, /언더오버 U 2\.5 · 언더/);
       assert.doesNotMatch(html, /이 추천을 선택 목록에 담기/);
     }
@@ -32,9 +32,14 @@ test('performance shows passes separately from recommendations', async () => {
   try {
     const {MarketRecommendationPerformance, isPassRecommendation} = await server.ssrLoadModule('/src/components/MarketRecommendations.jsx');
     assert.equal(isPassRecommendation({recommendation_status:'pass'}), true);
-    assert.equal(isPassRecommendation({model:'market-baseline-v1'}), false);  // historical records stay picks
+    for (const model of ['market-baseline-v1','tipster-market-vote-v1','kleague1-team-poisson-handicap-v1',
+      'kbl-team-margin-handicap-v1','unknown',null]) {
+      assert.equal(isPassRecommendation({model,automatic_recommendation:true}), true);
+      assert.equal(isPassRecommendation({model,recommendation_status:'pass'}, true), true);
+    }
+    assert.equal(isPassRecommendation({model:'market-baseline-v1'}, true), false);  // historical records stay picks
     const row = {captured:3,bets:3,hits:1,decided:3,refunds:0,roi:-0.4};
     const html = renderToStaticMarkup(createElement(MarketRecommendationPerformance,{data:{by_market:{}, passes:row}}));
-    assert.match(html, /패스\(시장 배당 기준, 추천 아님 · 참고 집계\): 정산 3건/);
+    assert.match(html, /패스 · 참고 집계 · 정산 3건/);
   } finally { await server.close(); }
 });

@@ -8,7 +8,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from recommendation_history import POLICY, capture_history, highlights, selection_key, settle_history
+from recommendation_history import POLICY, capture_history, highlights, performance, settle_history
+from recommendation_policy import RECOMMENDATION_ALLOWLIST, recommendation_allowed
 from runtime_db import RuntimeDatabase
 
 NOW = datetime(2026, 9, 6, 0, tzinfo=timezone.utc)
@@ -65,6 +66,9 @@ def test_official_result_exact_line_persists_when_feed_expires():
     assert "result" not in h[key]
     settle_history(h, {"markets": {"1": {"1": result}}}, later)
     assert h[key]["result"] == "hit"
+    summary = performance({**h, "legacy": {"recommended": True, "result": "miss"}})
+    assert summary["settled"] == 1 and summary["hits"] == 0
+    assert summary["passes"]["settled"] == summary["passes"]["hits"] == 1
     settle_history(h, {}, later)
     assert h[key]["result"] == "hit"
     settle_history(h, {"markets": {"1": {"1": {**result, "result": "무효"}}}}, later)
@@ -79,6 +83,7 @@ def test_database_keeps_archive_and_rejects_stale_writer(tmp_path):
     saved = db.get_artifact("today_combo")
     assert len(saved["recommendation_history"]) == 1
     assert saved["recommendation_policy"] == POLICY
+    assert saved["recommendation_performance"]["passes"]["pending"] == 1
     db.store_artifact("today_combo", payload([], now-timedelta(hours=1)))
     assert db.get_artifact("today_combo") == saved
     db.store_artifact("today_combo", payload([], now))
@@ -105,13 +110,28 @@ def test_highlight_policy_matches_browser():
     (.60, 2.1999, True), (.60, 2.20, True), (.55, 3.50, True),
     (.40, 3.50, False), (.60, float('inf'), False), (1., 1.6, False),
 ])
-def test_operating_policy_boundaries(p, odds, expected):
+def test_former_highlight_policy_tracked_only(p, odds, expected):
     row = candidate(predicted_hit_prob=p, market_prob=p, odds=odds)
-    assert bool(highlights([row])) is expected
+    assert not highlights([row])
     history = capture_history(payload([row]), {}, NOW)
     saved = next(iter(history.values()))
-    assert saved["recommended"] is expected
+    assert saved["highlight_candidate"] is expected
+    assert saved["recommended"] is False
     assert saved["policy"] == POLICY
+
+
+@pytest.mark.parametrize("model", [
+    "shin-market-anchor-v1", "tipster-vote-v1", "market90-tipster10-v2",
+    "mlb-market90-tipster10-v1", "featured-pregame-v1", "unknown", None,
+])
+def test_empty_allowlist_keeps_model_and_direction_but_never_recommends(model):
+    assert not RECOMMENDATION_ALLOWLIST and not recommendation_allowed(model)
+    row = candidate(decision_model=model, has_validated_edge=True, automatic_recommendation=True)
+    assert not highlights([row])
+    saved, = capture_history(payload([row]), {}, NOW).values()
+    assert saved["decision_model"] == model and saved["sel"] == "홈"
+    assert saved["recommendation_status"] == "pass" and not saved["recommended"]
+    assert saved["candidate_only"] and not saved["automatic_recommendation"]
 
 
 def test_old_p60_rejection_remains_frozen_under_p55():

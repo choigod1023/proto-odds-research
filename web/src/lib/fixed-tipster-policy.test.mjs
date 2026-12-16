@@ -241,7 +241,7 @@ test("market fallback keeps the selected market side and is labelled without tip
   assert.equal(canonicalOption(g), g.options[0]);
   const view = buildDecisionViewModel(g, g.options[0]);
   assert.equal(view.action, "market_reference");
-  assert.equal(decisionLabel(view), "시장 확률 기준 · 픽스터 없음");
+  assert.equal(decisionLabel(view), "패스 · 시장 확률 기준 · 픽스터 없음");
   assert.equal(tipsterVoteSummary(view.tipster).text, "시장 확률 기준 · 픽스터 없음");
   assert.equal(tipsterVoteSummary(view.tipster).share, null);
 });

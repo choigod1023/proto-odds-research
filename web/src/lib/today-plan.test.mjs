@@ -35,6 +35,10 @@ const tomorrowNoon = leg("tomorrow-noon", "2026-08-20T12:00:00+09:00", "1.5-1.8"
 
 const picked = pickNextLegs([sameA, sameB, nextA, nextB], ["1.5-1.8", "1.8-2.2"], 2026);
 assert.equal(picked.length, 2);
+assert.equal(pickNextLegs(picked.map(row => ({...row, recommendation_status: "pass"})),
+  ["1.5-1.8", "1.8-2.2"], 2026), null);
+assert.deepEqual(challengeOptions([{ ok: true, target: 3, actual_odds: 3,
+  picks: [{ recommendation_status: "pass" }] }], 10000), []);
 assert.notEqual(picked[0].event_key, picked[1].event_key, "같은 실제 경기의 마켓을 묶으면 안 된다");
 
 const today = {
@@ -166,9 +170,9 @@ const dailyChallenge = recommendationFromPlans([
     market_reference_roi: -0.50, correlation_stress_expected_roi: -0.1995,
     conservative_expected_roi: -0.1995 },
 ]);
-assert.equal(dailyChallenge.action, "challenge");
+assert.equal(dailyChallenge.action, "pass");
 assert.equal(dailyChallenge.target, 3);
-assert.equal(dailyChallenge.budget_ratio, 0.1);
+assert.equal(dailyChallenge.budget_ratio, null);
 const historicalOnly = recommendationFromPlans([
   { ok: true, target: 3, calibrated_hit_est: 0.28,
     market_reference_roi: -0.25, historical_expected_roi: -0.18 },
@@ -192,7 +196,7 @@ const buy = recommendationFromPlans([{ ok: true, target: 3, actual_odds: 3,
   conservative_hit_est: 0.35, conservative_expected_roi: 0.05,
   market_reference_roi: -0.15, has_validated_edge: true,
   validated_uncertainty_available: true }]);
-assert.equal(buy.action, "buy");
+assert.equal(buy.action, "pass");
 const policyOnlyPositive = recommendationFromPlans([{ ok: true, target: 3, actual_odds: 3,
   conservative_hit_est: 0.38, conservative_expected_roi: 0.14,
   correlation_stress_hit_est: 0.26, market_reference_roi: -0.15,

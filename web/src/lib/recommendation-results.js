@@ -8,7 +8,7 @@ export function recommendationResults(today, data, odds, now = Date.now(), sport
   for (const entry of Object.values(today?.recommendation_history || {})) {
     const kickoff = Date.parse(entry.kickoff_at), published = Date.parse(entry.published_at);
     const recorded = Date.parse(entry.recorded_at);
-    if (entry.recommended !== true || !entry.id || !Number.isFinite(kickoff)
+    if (entry.recommendation_status === "pass" || entry.recommended !== true || !entry.id || !Number.isFinite(kickoff)
         || !Number.isFinite(published) || !Number.isFinite(recorded)
         || Math.max(published, recorded) >= kickoff - 30*60000 || published > now || recorded > now) continue;
     const key = entry.home && entry.away

@@ -12,7 +12,9 @@ test("only displays the saved featured offer at its saved price", () => {
     선택: pick.selection, 배당: pick.odds, selection_id: pick.selection_id, offer_id: pick.offer_id};
   const game = {date: "11.06(금) 19:00", year: 2026, prediction_revision_id: "p1",
     featured_pick_record: record, options: [option]};
-  assert.equal(pregameRecommendation(game).price, 1.66);
+  assert.equal(pregameRecommendation(game), null);
+  const pass = {...pick, recommendation_status: "pass", automatic_recommendation: false};
+  assert.equal(pregameRecommendation({...game, featured_pick_record: {...record, pick: pass}}, {frozen: true}), null);
   assert.equal(pregameRecommendation({...game, featured_pick_record: null}), null);
   assert.equal(pregameRecommendation({...game, prediction_revision_id: "p2"}), null);
   assert.equal(pregameRecommendation({...game, options: [option, option]}), null);

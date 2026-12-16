@@ -341,7 +341,7 @@ def test_daily_candidate_prefers_primary_price_band_like_game_card():
     assert today_combo.select_event_candidates([low_price]) == [low_price]
 
 
-def test_daily_recommendation_has_buy_challenge_and_pass_tiers():
+def test_daily_recommendation_passes_unaudited_buy_and_challenge_plans():
     negative = [
         {"ok": True, "target": 3, "conservative_expected_roi": -0.05, "calibrated_hit_est": 0.269},
         {"ok": True, "target": 5, "conservative_expected_roi": -0.12, "calibrated_hit_est": 0.70},
@@ -355,9 +355,9 @@ def test_daily_recommendation_has_buy_challenge_and_pass_tiers():
                   "market_reference_roi": -0.50,
                   "correlation_stress_expected_roi": -0.1995,
                   "conservative_expected_roi": -0.1995}]
-    assert daily_recommendation(challenge)["action"] == "challenge"
+    assert daily_recommendation(challenge)["action"] == "pass"
     assert daily_recommendation(challenge)["recommended_target"] == 3
-    assert daily_recommendation(challenge)["budget_ratio"] == 0.1
+    assert daily_recommendation(challenge)["budget_ratio"] is None
     too_risky = [{"ok": True, "target": 3,
                   "calibrated_hit_est": 0.30,
                   "correlation_stress_hit_est": 0.28,
@@ -375,7 +375,7 @@ def test_daily_recommendation_has_buy_challenge_and_pass_tiers():
                  "conservative_hit_est": 0.35, "conservative_expected_roi": 0.05,
                  "market_reference_roi": -0.15, "has_validated_edge": True,
                  "validated_uncertainty_available": True}]
-    assert daily_recommendation(positive)["action"] == "buy"
+    assert daily_recommendation(positive)["action"] == "pass"
     policy_only = [{"ok": True, "target": 3, "actual_odds": 3.0,
                     "conservative_hit_est": 0.38, "conservative_expected_roi": 0.14,
                     "correlation_stress_hit_est": 0.26, "market_reference_roi": -0.15,

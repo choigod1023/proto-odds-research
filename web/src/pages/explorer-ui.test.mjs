@@ -13,7 +13,7 @@ test("explorer groups by sport and league and renders only the first league with
     esbuild: { jsx: "automatic" }, optimizeDeps: { noDiscovery: true, include: [] },
     server: { middlewareMode: true, watch: null, hmr: false }, appType: "custom" });
   try {
-    const { GameList, Game } = await server.ssrLoadModule("/src/pages/Markets.jsx");
+    const { GameList, Game, currentLossChoice } = await server.ssrLoadModule("/src/pages/Markets.jsx");
     const base = { year: 2099, date: "09.06(일) 18:00", round: 1, status: "경기전", options: [], sport: "bs" };
     const games = Array.from({ length: 40 }, (_, index) => ({ ...base,
       league: index < 2 ? "A리그" : "B리그", home: `홈${index}`, away: `원정${index}` }));
@@ -25,8 +25,17 @@ test("explorer groups by sport and league and renders only the first league with
     assert.match(html, /aria-expanded="false"/);
     assert.doesNotMatch(html, /경기 목록 페이지|pagination/);
     assert.ok(html.indexOf("종목 필터") < html.indexOf("리그별 경기"));
-    assert.match(html, /관심 픽만 보기/);
+    assert.match(html, /덜 잃는 선택만 보기/);
     assert.doesNotMatch(html, /추천만 보기/);
+    assert.match(html, /덜 잃는 선택 · 패스/);
+    const pick = { ...games[0], game_no: 7, market: "승패", sel: "홈", odds: 1.2,
+      single_eligible: true, historical_roi: -.065, kickoff_at: "2099-09-06T09:00:00Z" };
+    const choice = { picks: [pick], legs: 1, actual_odds: 1.2, historical_expected_roi: -.065 };
+    const fixture = { ...games[0], options: [{ 게임번호: 7, market: "승패", 선택: "홈", 배당: 1.2 }] };
+    assert.equal(currentLossChoice(choice, [fixture], Date.now()), choice);
+    assert.equal(currentLossChoice(choice, [fixture], Date.parse(pick.kickoff_at)), null);
+    assert.equal(currentLossChoice(choice, [{...fixture, _liveOddsChanged: true}], Date.now()), null);
+    assert.equal(currentLossChoice({...choice, legs: 2}, [fixture], Date.now()), null);
     const row = renderToStaticMarkup(createElement(Game, { g: { ...games[0], form_home: { last10: "7승 3패" } }, opts: [], wait: false }));
     assert.match(row, /경기력/);
     assert.match(row, /7승 3패/);
