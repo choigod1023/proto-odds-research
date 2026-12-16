@@ -1,5 +1,7 @@
 import { recordedMarketOffers } from "../lib/recorded-market-offers.js";
 import { scheduledAt } from "../lib/match-status.js";
+import { isPassRecommendation } from "../lib/recommendation-policy.js";
+export { isPassRecommendation };
 
 // Only the current, unambiguous product can be attached to a recommendation.
 export function currentMarketRecommendations(game, options = []) {
@@ -112,9 +114,7 @@ export const marketModelLabel = (model) => ({
   ...LEAGUE_HANDICAP_LABELS,
 })[model] || model || '미제공';
 const ruleLabel = (item) => ({total_half:'총점 기준 미만/초과',handicap_half:'홈팀 핸디캡 적용 승패',handicap_3way:'홈팀 핸디캡 적용 승무패'})[item.settlement_rule] || '상품별 공식 결과';
-// 2026-12-16: odds-only picks are stored as passes (no validated edge), never as picks.
-export const isPassRecommendation = (item) => item?.recommendation_status === "pass";
-export const PASS_TEXT = "배당 대비 우위 근거 없음 · 시장 배당 기준";
+export const PASS_TEXT = "프로토 마진을 넘는 우위 미확인";
 export const validationLabel = (item) => item.validation_status === "validated_profitable"
   ? "수익성 검증됨" : "수익성 미검증";
 
@@ -123,15 +123,15 @@ export function MarketRecommendationPerformance({ data }) {
   const outcome = (row) => row?.bets > 0
     ? `정산 ${row.bets}건 · 적중 ${row.hits}/${row.decided} · 환불 ${row.refunds}건 · ROI ${(100 * row.roi).toFixed(2)}%`
     : `기록 ${row?.captured || 0}건 · 정산 대기 · ROI 미산출`;
-  return <section className="my-3 text-[12px] leading-6" aria-label="시장별 사전 추천 성적">
-    <b>언더오버 · 핸디캡 추천 성적</b>
+  return <section className="my-3 text-[12px] leading-6" aria-label="시장별 사전 기록 성적">
+    <b>언더오버 · 핸디캡 성적</b>
     {Object.entries(data.by_market).map(([market,row]) => <p className="my-1" key={market}>{market}: {outcome(row)}</p>)}
-    {Object.keys(data.by_market).length === 0 && <p className="my-1">새 정책의 사전 기록 수집 중 · 정산 성적 없음</p>}
-    {data.passes?.captured > 0 && <p className="my-1 text-ink3">패스(시장 배당 기준, 추천 아님 · 참고 집계): {outcome(data.passes)}</p>}
+    {Object.keys(data.by_market).length === 0 && <p className="my-1">자동 선택 집계 없음</p>}
+    {data.passes?.captured > 0 && <p className="my-1 text-ink3">패스 · 참고 집계 · {outcome(data.passes)}</p>}
     {data.matched_m0_comparison?.m0_actual?.captured > 0 && <details><summary>같은 상품·가격의 M0 비교</summary>
       <p>M0: {outcome(data.matched_m0_comparison.m0_actual)}</p>
       <p>시장: {outcome(data.matched_m0_comparison.market)}</p>
-      <p>실제 추천: {outcome(data.matched_m0_comparison.operating)}</p>
+      <p>기록된 선택 · {outcome(data.matched_m0_comparison.operating)}</p>
     </details>}
     <p className="my-1 text-ink3">상품별 가상 1단위 성적 · 승패 적중률 및 모의 지갑과 별도 · 수익성 미검증</p>
   </section>;
@@ -141,11 +141,11 @@ export default function MarketRecommendations({ recommendations, onSelect, selec
   if (!recommendations.length) return null;
   return <section className="my-3 rounded border border-rule2 p-3" aria-label="핸디캡 · 언더오버 사전 픽">
     <h3 className="m-0 text-[13px] font-semibold">핸디캡 · 언더오버 사전 픽</h3>
-    {recommendations.map(({item, option, result, saved, capturedAt, generatedAt, comparisonVersion}) => isPassRecommendation(item)
+    {recommendations.map(({item, option, result, saved, capturedAt, generatedAt, comparisonVersion}) => isPassRecommendation(item, saved)
       ? <article className="mt-2 rounded border border-rule2 p-2 text-[12px] leading-6" key={`${item.selection_id}|${item.offer_id}`} data-recommendation-status="pass">
         <b>{item.market} {item.label} · 패스</b>
-        <p className="my-1">{PASS_TEXT} · 자동 추천하지 않음</p>
-        <p className="my-1 text-ink3">참고: 시장 최유력 {item.selection} · {Number(item.odds).toFixed(2)}배{saved ? ` · 기록 ${capturedAt} · 참고 결과 ${resultLabel(result, {compact: true})}` : ""}</p>
+        <p className="my-1">{PASS_TEXT}</p>
+        <p className="my-1 text-ink3">참고 · {marketModelLabel(item.model)} · {item.selection} · {Number(item.odds).toFixed(2)}배{saved ? ` · 기록 ${capturedAt} · 참고 결과 ${resultLabel(result, {compact: true})}` : ""}</p>
       </article>
       : <article className="mt-2 rounded border border-rule2 p-2 text-[12px] leading-6" key={`${item.selection_id}|${item.offer_id}`}>
       <b>{item.market} {item.label} · {item.selection} · 배당 {Number(item.odds).toFixed(2)}배</b>

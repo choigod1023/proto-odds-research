@@ -56,7 +56,7 @@ export function trackTodayPicks({ games = [], today = null, currentToday = null,
   const day = kstDay(now);
   if (!day) return [];
   const year = Number(day.slice(0, 4));
-  const candidates = (today?.candidates || []).filter(Boolean);
+  const candidates = (today?.candidates || []).filter((row) => row && row.recommendation_status !== "pass");
   const archivedRecommendations = Object.values(today?.recommendation_history || {});
   const highlighted = new Set(historicalHighlightedSelections(candidates, today?.recommendation_policy));
   const currentCandidates = (currentToday || today)?.candidates || [];
@@ -68,7 +68,7 @@ export function trackTodayPicks({ games = [], today = null, currentToday = null,
   const result = new Map();
 
   for (const original of games || []) {
-    if (!original) continue;
+    if (!original || original.prediction_record?.recommendation_status === "pass") continue;
     const game = { ...original, year: original.year || today?.year || year };
     const kickoff = scheduledAt(game);
     if (kickoff == null || (kstDay(kickoff) !== day && !isOvernightGame(game, now)) || !game.home || !game.away) continue;

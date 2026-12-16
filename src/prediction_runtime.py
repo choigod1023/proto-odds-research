@@ -17,7 +17,8 @@ from pathlib import Path
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
-from featured_pick import VERSION as FEATURED_VERSION, choose as choose_featured
+from recommendation_policy import recorded_recommendation_fields
+from featured_pick import VERSION as FEATURED_VERSION, choose_for_ledger as choose_featured
 from prediction_ledger import AppendResult, PredictionLedger, PredictionLedgerError
 from operating_model_capture import capture as capture_model_comparison
 from score_scenarios import ScoreForecastError, forecast_from_lambdas
@@ -193,6 +194,7 @@ def prediction_payload(game: Mapping[str, Any]) -> dict[str, Any]:
         if row.get("selection_id") == snapshot.get("selection_id")
     ), None)
     return _safe_json({
+        **recorded_recommendation_fields(snapshot),
         "action": snapshot.get("action"),
         "selection_id": snapshot.get("selection_id"),
         "offer_id": snapshot.get("offer_id"),
@@ -281,6 +283,7 @@ def _revision_signature(
     payload = {
         "event_id": event_id,
         "input_revision_hash": input_revision_hash,
+        **recorded_recommendation_fields(predictions),
         "action": predictions.get("action"),
         "selection_id": predictions.get("selection_id"),
         "offer_id": predictions.get("offer_id"),
@@ -622,6 +625,7 @@ class PredictionRuntime:
             outcome = (settlement or {}).get("outcome") or {}
             result[event_id] = {
                 "prediction_snapshot_id": prediction["snapshot_id"],
+                **recorded_recommendation_fields(payload),
                 "selection_id": payload.get("selection_id"),
                 "offer_id": payload.get("offer_id"),
                 "market": payload.get("market"),
@@ -646,6 +650,14 @@ def tally_prediction_records(records: Mapping[str, Mapping[str, Any]]) -> dict |
     settled = [row for row in records.values() if row.get("result") in {"hit", "miss"}]
     if not settled:
         return None
+    passes = [row for row in settled if row.get("recommendation_status") == "pass"]
+    summary = _tally([row for row in settled if row.get("recommendation_status") != "pass"])
+    if passes:
+        summary["passes"] = _tally(passes)
+    return summary
+
+
+def _tally(settled):
     wins = sum(row.get("result") == "hit" for row in settled)
     priced = [
         row for row in settled
@@ -660,7 +672,7 @@ def tally_prediction_records(records: Mapping[str, Mapping[str, Any]]) -> dict |
     return {
         "n": len(settled),
         "wins": wins,
-        "hit_rate": wins / len(settled),
+        "hit_rate": wins / len(settled) if settled else None,
         "priced_n": len(priced),
         "average_odds": (
             sum(float(row["odds"]) for row in priced) / len(priced)

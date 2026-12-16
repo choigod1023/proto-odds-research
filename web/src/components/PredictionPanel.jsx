@@ -31,7 +31,7 @@ function ScoreForecast({ forecast }) {
           </p>
         </div>
         <span className="rounded border border-rule2 bg-paper px-2 py-1 text-[10px] text-ink3">
-          연구값 · 추천 확률 미반영
+          연구값 · 예측 확률 미반영
         </span>
       </div>
       {!!top.length && (
@@ -75,7 +75,7 @@ function TeamPreview({ previews }) {
         </p>}
       </article>)}
     </div>
-    <p className="mt-1.5 text-[9.5px] text-ink3">공식 시즌 기록과 최근 흐름을 요약한 설명이며, 검증 전에는 추천 확률을 직접 바꾸지 않습니다.</p>
+    <p className="mt-1.5 text-[9.5px] text-ink3">공식 시즌 기록과 최근 흐름을 요약한 설명이며, 검증 전에는 예측 확률을 직접 바꾸지 않습니다.</p>
   </div>;
 }
 
@@ -87,8 +87,8 @@ export default function PredictionPanel({ analysis, scoreForecast }) {
   const vote = decision?.tipsterVote ? tipsterVoteSummary(decision.tipster) : null;
   const summary = signalSummary?.narrative || (
     decision?.action === "market_reference"
-      ? "추천 방향과 함께 최근 경기력·선수 정보·반대 신호를 비교해 확인하세요."
-      : "아래 위험이 해소되지 않아 이 픽은 추천하지 않습니다."
+      ? "예측과 함께 최근 경기력·선수 정보·반대 신호를 비교해 확인하세요."
+      : "아래 이유로 판정을 보류합니다."
   );
   return (
     <section className="prediction-card" aria-label="경기 모델 판정과 경기력 해석">

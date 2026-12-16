@@ -150,6 +150,8 @@ def test_league_handicap_replaces_only_current_exact_handicap(league, sport, hom
     total, handicap = r['items']
     assert total['model'] == 'market-baseline-v1'
     assert handicap['model'] == model and handicap['selection'] == expected
+    assert handicap['recommendation_status'] == 'pass'
+    assert handicap['candidate_only'] and not handicap['automatic_recommendation']
     assert handicap['comparisons']['market']['selection'] == '핸디홈'
     assert handicap['comparisons'][model]['offer_id'] == handicap['offer_id']
     assert handicap['estimated_roi'] == pytest.approx(handicap['probability'] * handicap['odds'] - 1)
@@ -209,6 +211,11 @@ def test_frozen_frontier_settles_its_own_direction_and_price(tmp_path, monkeypat
     frozen = next(iter(r.market_records().values()))
     grade = next(iter(frozen['market_recommendation_results'].values()))
     assert grade['result'] == 'miss'
+    prior, = r.featured_records().values()
+    assert prior['pick']['selection'] == '오버' and prior['pick']['recommendation_status'] == 'pass'
+    assert prior['result']['result'] == 'miss'
+    summary = performance(r.market_records())
+    assert summary['bets'] == 0 and summary['passes']['bets'] == 1
     assert grade['comparisons']['frontier_consensus']['result'] == 'hit'
     assert grade['comparisons']['frontier_consensus']['net_units'] == '0.8'
     context = performance(r.market_records())['comparison_by_context']
@@ -219,7 +226,7 @@ def test_frozen_frontier_settles_its_own_direction_and_price(tmp_path, monkeypat
 
 def test_actual_market_selections_and_rules_with_no_vote():
     g=game();r=build(g,[],NOW.isoformat(),NOW.isoformat(),distribution=unavailable())
-    assert r['status']=='recommended' and len(r['items'])==2
+    assert r['status']=='pass' and len(r['items'])==2
     assert {i['selection'] for i in r['items']}=={'언더','핸디홈'}
     assert all(i['model']=='market-baseline-v1' for i in r['items'])
     assert all(o['period']=='full_game' and o['settlement_scope'] for o in g['options'])
@@ -373,12 +380,27 @@ def test_market_baseline_fallback_is_stored_as_pass_not_automatic_pick():
         assert i['comparisons']['market']['selection']==i['selection']  # research comparison kept
 
 
-def test_tipster_vote_item_stays_an_automatic_recommendation():
+def test_tipster_vote_item_is_tracked_as_pass():
     g=game();r=build(g,[vote(g)],NOW.isoformat(),NOW.isoformat(),distribution=unavailable())
     voted=next(i for i in r['items'] if i['market']=='언더오버')
-    assert voted['model']=='tipster-market-vote-v1' and voted['recommendation_status']=='recommended'
-    assert voted['automatic_recommendation'] is True and voted['candidate_only'] is False
-    assert 'pass_reason' not in voted
+    assert voted['model']=='tipster-market-vote-v1' and voted['recommendation_status']=='pass'
+    assert voted['automatic_recommendation'] is False and voted['candidate_only'] is True
+    assert voted['pass_reason']=='model_no_validated_edge'
+
+
+def test_featured_ranking_and_source_both_require_approval(monkeypatch):
+    import recommendation_policy
+    from featured_pick import choose, VERSION
+    g = game()
+    approved = 'tipster-market-vote-v1'
+    monkeypatch.setattr(recommendation_policy, 'RECOMMENDATION_ALLOWLIST', frozenset({approved}))
+    g['market_recommendations'] = build(g, [vote(g)], NOW.isoformat(), NOW.isoformat(),
+                                        distribution=unavailable())
+    assert choose(g, {}) is None
+    monkeypatch.setattr(recommendation_policy, 'RECOMMENDATION_ALLOWLIST', frozenset({VERSION}))
+    assert choose(g, {}) is None
+    monkeypatch.setattr(recommendation_policy, 'RECOMMENDATION_ALLOWLIST', frozenset({VERSION, approved}))
+    assert choose(g, {})['selection'] == '오버'
 
 
 def test_performance_counts_history_but_moves_new_passes_aside():

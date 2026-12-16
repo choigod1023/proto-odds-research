@@ -1,4 +1,4 @@
-import { finalRecommendedSelection, qualifiedUnderdogSelections,
+import { finalRecommendedSelection, isPassRecommendation, qualifiedUnderdogSelections,
   marketOnlyRecommendedSelection, recommendationPriority } from "./recommendation-policy.js";
 import { isTipsterVoteVersion, tipsterPolicyInfo, usesTipsterVote, tipsterWithholdLabel, isMarketFallback } from "./fixed-tipster-policy.js";
 
@@ -453,7 +453,8 @@ export function buildDecisionViewModel(game, option = null) {
   const resolvedOdds = finite(contract.resolved?.["배당"]);
   const recommendationEligible = contractValid && raw.action === "market_reference" &&
     contract.resolved && resolvedOdds !== null
-    ? recommendedSelectionForModel(game?.options || [], raw?.model, tipsterPolicyInfo(game)) === contract.resolved
+    ? !isPassRecommendation(raw) &&
+      recommendedSelectionForModel(game?.options || [], raw?.model, tipsterPolicyInfo(game)) === contract.resolved
     : null;
   const reversal = recommendationEligible
     && qualifiedUnderdogSelections(game?.options || []).includes(contract.resolved);
@@ -572,6 +573,11 @@ export function decisionLabel(decision) {
   if (decision?.action === "recalculating") return "배당 변경 · 재계산 대기";
   if (decision?.ledgerRequired) return "판정 원장 기록 대기";
   if (decision?.contractErrors?.length) return "판정 계약 오류 · 보류";
+  if (decision?.action === "market_reference" && !decision.recommendationEligible) {
+    return decision.tipsterVote
+      ? isMarketFallback(decision.tipster) ? "패스 · 시장 확률 기준 · 픽스터 없음" : "패스 · 픽스터 투표"
+      : "패스";
+  }
   if (decision?.tipsterVote) return decision.action === "market_reference" ? (isMarketFallback(decision.tipster) ? "시장 확률 기준 · 픽스터 없음" : "픽스터 투표") : tipsterWithholdLabel(decision.tipster);
   if (decision?.action !== "market_reference") return "비교 후보 보류";
   if (decision?.recommendationPriority === "reversal") {

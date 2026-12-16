@@ -9,6 +9,34 @@ from __future__ import annotations
 import math
 
 
+# Add a model ID only with a citation to preregistered evidence: settled n >= 300
+# and ROI 95% CI lower bound > 0. No model qualified in the 2026-12-16 report.
+RECOMMENDATION_ALLOWLIST: frozenset[str] = frozenset()
+PASS_EVIDENCE = "docs/research/2026-12-16-market-edge-report.md"
+
+
+def recommendation_allowed(model_id: object) -> bool:
+    return isinstance(model_id, str) and model_id in RECOMMENDATION_ALLOWLIST
+
+
+def recorded_recommendation_fields(row):
+    """Copy only explicitly recorded flags, preserving unmarked historical rows."""
+    fields = ("recommendation_status", "automatic_recommendation", "candidate_only",
+              "pass_reason", "pass_evidence")
+    return {key: row[key] for key in fields if key in row}
+
+
+def recommendation_fields(model_id: object) -> dict:
+    """Mark new records only. Never infer the status of a frozen revision."""
+    if recommendation_allowed(model_id):
+        return dict(recommendation_status="recommended", automatic_recommendation=True,
+                    candidate_only=False)
+    reason = ("market_baseline_no_validated_edge" if model_id == "market-baseline-v1"
+              else "model_no_validated_edge")
+    return dict(recommendation_status="pass", automatic_recommendation=False,
+                candidate_only=True, pass_reason=reason, pass_evidence=PASS_EVIDENCE)
+
+
 PREFERRED_RECOMMENDATION_ODDS = 1.5
 # 이전 산출물·브라우저와의 호환용 별칭이다. 이제 1.50은 제외 하한이 아니라
 # 1.50 이상 후보를 먼저 쓰고, 없을 때만 저배당 보조 후보를 허용하는 경계다.

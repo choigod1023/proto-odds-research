@@ -22,8 +22,8 @@
   · 같은 경기의 다른 마켓끼리는 한 장에 못 담는다 → 모든 다리는 서로 다른 경기
   · 회차당 1인 10만원 · 투표권당 적중금 상한 1억원
 
-⚠️ 어떤 경기가 '한경기구매' 로 지정됐는지는 우리 데이터에 없다. 단폴 칸은
-   "지정돼 있다면 이게 최선" 이라는 뜻이고, 실제 가능 여부는 베트맨에서 확인해야 한다.
+현재 운영 화면은 아래 목표배당 연구와 별도로 loss_choice만 비교용으로 표시한다.
+한경기구매 지정 정보가 없으면 같은 회차의 서로 다른 두 경기만 비교한다.
 
 사용:
     python3 src/today_combo.py
@@ -61,6 +61,8 @@ from recommendation_policy import (
     automatic_selection_exclusion_reason,
     recommendation_priority,
     recommendation_exclusion_reason,
+    recommendation_allowed,
+    recommendation_fields,
 )
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -278,6 +280,7 @@ def _candidate_source() -> dict:
                     "home": game.get("home"), "away": game.get("away"),
                     "league": game.get("league"), "sport": game.get("sport"),
                     "market": first.get("market"), "label": first.get("label"),
+                    "single_eligible": first.get("single_eligible", first.get("한경기구매")),
                     "odds": [by_name[name].get("배당") for name in names],
                 })
         source = "picks_v2"
@@ -383,6 +386,7 @@ def legs_today(now: datetime | None = None, live_prices: dict | None = None,
                     "match": f"{g.get('home')} vs {g.get('away')}",
                     "home": g.get("home"), "away": g.get("away"),
                     "market": g.get("market"), "market_label": g.get("market_label", ""),
+                    "single_eligible": g.get("single_eligible", g.get("한경기구매")) is True,
                     "booking": g.get("booking_class"), "sel": s.get("name"),
                     "odds": o, "bin": b, "overround": round(over, 4),
                     "payout": g.get("payout"), "hist_roi": s.get("hist_roi"),
@@ -434,6 +438,55 @@ def legs_today(now: datetime | None = None, live_prices: dict | None = None,
     )
 
 
+def loss_choice(offers: list[dict], grades: dict) -> dict | None:
+    """모델 보정 전 가격으로만 단폴 또는 같은 회차의 2폴 손실을 비교한다."""
+    cells = {(r["fam"], r["bin"]): r for r in grades.get("market_bins") or []}
+    bands = {r["bin"]: r for r in grades.get("odds_bins") or []}
+    eligible = []
+    for row in offers:
+        odds = row["odds"]
+        if (not 1 < odds < 5 or not row["is_market_favorite"] or row["market_gap"] <= 0
+                or not (row["n_way"] == 2 or row["market"] == "승무패")):
+            continue
+        # loss_filter의 pd.cut은 1.50도 (1.3, 1.5]에 넣는다.
+        band = next(label for (_, hi), label in zip(BINS, LABELS) if odds <= hi)
+        grade = cells.get((row["market"], band), bands.get(band))
+        roi = grade.get("roi") if grade else None
+        if not isinstance(roi, (float, int)) or not -1 < roi < 0:
+            continue
+        eligible.append({**row, "bin": band, "historical_roi": roi,
+                         "historical_source": "market_bins" if "fam" in grade else "odds_bins"})
+
+    def rank(picks):
+        return (sum(p["odds"] > 1.3 for p in picks),
+                -math.prod(1 + p["historical_roi"] for p in picks),
+                math.prod(p["odds"] for p in picks))
+
+    singles = [[row] for row in eligible if row["single_eligible"]]
+    if singles:
+        picks = min(singles, key=rank)
+    else:
+        # 한 다리를 고정하면 다른 다리의 단독 순위가 곧 조합 순위다.
+        # 배당 갱신마다 모든 쌍을 채점하지 않고 각 경기의 첫 유효 상대만 비교한다.
+        by_round = {}
+        for row in sorted(eligible, key=lambda r: rank([r])):
+            by_round.setdefault(row["round"], []).append(row)
+        pairs = []
+        for rows in by_round.values():
+            for a in rows:
+                for b in rows:
+                    if a["event_key"] != b["event_key"] and a["odds"] * b["odds"] < 5:
+                        pairs.append([a, b])
+                        break
+        picks = min(pairs, key=rank, default=None)
+    if not picks:
+        return None
+    return {"legs": len(picks), "picks": picks,
+            "actual_odds": round(math.prod(p["odds"] for p in picks), 4),
+            "historical_expected_roi": round(math.prod(
+                1 + p["historical_roi"] for p in picks) - 1, 6)}
+
+
 def select_event_candidates(candidates: list[dict]) -> list[dict]:
     """화면과 같이 우선 배당 구간 안에서 경기별 후보 하나를 남긴다."""
     def rank(candidate: dict) -> tuple:
@@ -454,6 +507,9 @@ def candidate_pool(cands: list[dict], wanted_bin: str) -> list[dict]:
     """배당 구간 전체를 남기되 같은 0.05 구간에서는 확률 상위 3개만 쓴다."""
     by_price: dict[int, list[dict]] = {}
     for candidate in (c for c in cands if c["bin"] == wanted_bin):
+        if (candidate.get("candidate_only") or candidate.get("recommendation_status") == "pass"
+                or candidate.get("automatic_recommendation") is False):
+            continue
         bucket = int(round(float(candidate["odds"]) / 0.05))
         by_price.setdefault(bucket, []).append(candidate)
     pool = []
@@ -620,7 +676,12 @@ def daily_recommendation(plans: list[dict]) -> dict:
     if not available:
         return {"action": "none", "recommended_target": None,
                 "why": "현재 선택 가능한 경기로 구성할 조합이 없다"}
-    positive = [plan for plan in available
+    eligible = [plan for plan in available if recommendation_allowed(plan.get("model_id"))
+                and plan.get("picks")
+                and all(p.get("automatic_recommendation") is True
+                        and recommendation_allowed(p.get("selection_policy") or p.get("decision_model"))
+                        for p in plan["picks"])]
+    positive = [plan for plan in eligible
                 if plan.get("has_validated_edge") is True
                 and plan.get("validated_uncertainty_available") is True
                 and _metric_number(plan, "conservative_expected_roi", -99.0) > 0.0]
@@ -633,7 +694,7 @@ def daily_recommendation(plans: list[dict]) -> dict:
         action = "buy"
         why = "사전 검증된 확률 하한에 상관 스트레스를 적용해도 기대수익이 양수다"
     else:
-        challenge = [plan for plan in available
+        challenge = [plan for plan in eligible
                      if _metric_number(plan, "target", 99.0) <= DAILY_CHALLENGE_MAX_TARGET
                      and _metric_number(plan, "correlation_stress_expected_roi",
                                         -99.0) >= DAILY_CHALLENGE_MIN_ROI
@@ -659,7 +720,7 @@ def daily_recommendation(plans: list[dict]) -> dict:
                 _metric_number(plan, "correlation_stress_hit_est", 0.0),
             ))
             action = "pass"
-            why = "소액 도전 기준에도 미달했다"
+            why = "자동 선택 근거가 부족해 패스한다."
     return {"action": action, "recommended_target": best["target"],
             "budget_ratio": (DAILY_CHALLENGE_BUDGET_RATIO if action == "challenge" else None),
             "market_reference_roi": _reference_metric(
@@ -812,7 +873,7 @@ def _apply_decision_pipeline(candidate: dict, game: dict) -> None:
         return
     candidate["reason"] = (
         "개편된 판정 원장에서 동일 선택·동일 배당 revision이 확인됐고, "
-        f"{candidate['decision_model']} 최종확률을 추천 순위에 반영했다. "
+        f"{candidate['decision_model']} 최종확률을 비교 순위에 반영했다. "
         + ("통계 검증 하한도 보수 확률에 반영했다."
            if validated and interval_lower is not None
            else "통계 검증 하한은 없어 보수 확률은 시장값으로 복귀한다.")
@@ -917,11 +978,15 @@ def build() -> dict:
     live_generated_at = source.get("generated_at") if source["candidate_source"] == "live_odds" else None
     operational = legs_today(source=source)
     research = legs_today(source=source, research=True, preserve_offers=True)
+    grades = load_runtime_artifact("loss_grades", GRADES) or {}
+    choice = loss_choice(research, grades)
     enriched = _enrich_candidates(operational + research)
     from fixed_tipster_hybrid import VERSION as TIPSTER_VOTE_VERSION
     legacy = [c for c in enriched[:len(operational)] if c.get('selection_policy') != TIPSTER_VOTE_VERSION]
     voting = [c for c in enriched[len(operational):] if c.get('selection_policy_applied') is True]
     cands = select_event_candidates(legacy + voting)
+    for row in cands:
+        row.update(recommendation_fields(row.get("selection_policy") or row.get("decision_model")))
     from per_event_shadow import proposals
     comparison = proposals(enriched[len(operational):], cands)
     evolutionary = live_snapshot(cands, load_artifact(EVOLUTION_ARTIFACT))
@@ -938,7 +1003,6 @@ def build() -> dict:
                              'market_label':'', 'sel':None, 'odds':None,
                              'predicted_hit_prob':None, 'market_prob':None}
 
-    grades = load_runtime_artifact("loss_grades", GRADES) or {}
     return {
         'selection_withholds': list(withholds.values()),
         "generated_at": datetime.now(KST).isoformat(timespec="seconds"),
@@ -947,11 +1011,8 @@ def build() -> dict:
         "live_odds_at": live_generated_at,
         "year": source.get("year"),
         "probability_method": MARKET_PROBABILITY_METHOD,
-        "basis": "비교 후보는 경기별 1.50 이상 유효 후보를 우선하고 그 안에서 최종 "
-                 "예상 적중확률이 가장 높은 선택을 고른다. 해당 가격대가 없을 "
-                 "때만 저배당 보조 후보를 허용하며, 검증된 AI 보정이 없으면 "
-                 "동일 시점 Shin 시장확률로 복귀한다. 실제 추천은 이 후보 중 "
-                 "55% 이상·배당 1.50 이상 · 상한 없음만 채택하며 저배당 보조 후보는 추천하지 않는다.",
+        "basis": "한경기구매가 확인되면 단폴, 아니면 같은 회차의 2폴을 비교한다. "
+                 "2방향 또는 승무패 정배 중 1.0~1.3배를 우선하며 5배 이상은 제외한다.",
         "n_candidates": len(display_cands),
         "n_primary_candidates": sum(
             1 for candidate in display_cands if candidate.get("recommendation_priority") == "primary"
@@ -961,30 +1022,22 @@ def build() -> dict:
         ),
         "n_better_round": sum(1 for c in cands if c.get("beats")),
         "next_kickoff_at": min((c["kickoff_at"] for c in cands), default=None),
-        "selection_policy": "실제 추천: 예상 적중 55% 이상 · 배당 1.50 이상 · 상한 없음 · 개수 보충 없음 · 자동 조합 없음",
+        "selection_policy": "덜 잃는 선택 · 모델별 후보는 패스로 기록",
         "recommendation_policy": "daily-p55-o150-unbounded-v4",
         "preferred_leg_odds_inclusive": PREFERRED_RECOMMENDATION_ODDS,
         "evolutionary_selector": evolutionary,
         "max_leg_odds_exclusive": MAX_AUTO_RECOMMENDATION_ODDS,
         "solo": None,
+        "loss_choice": choice,
         "plans": [],
         "recommendation": {
             "action": "disabled", "recommended_target": None,
-            "why": "자동 조합 추천 정책을 종료하고 경기별 추천만 운영한다",
+            "why": "프로토 마진을 넘는 우위를 입증한 모델이 없다.",
         },
         "candidates": display_cands,
         "per_event_shadow_proposals": comparison,
-        "odds_bins": grades["odds_bins"],
-        "note": "검증된 시장 잔차가 없어 추천확률은 Shin 시장확률로 복귀한다. "
-                "자동 조합 추천과 목표배당 판정은 운영에서 제거하고 경기별 추천만 "
-                "제공한다. 사용자가 저장한 베팅 기록의 결과 추적은 계속 유지한다. "
-                "과거 배당구간 ROI를 개별 후보 적중확률로 바꾸지 않는다. "
-                "자체 득점 모델은 시장보다 부정확해 자동 선택에 쓰지 않는다. "
-                "비극단 가격·시장확률·shadow 모델 괴리 관문을 통과한 역배도 연구 "
-                "진단으로만 남기며, 시간순 외부검증을 통과하기 전에는 시장 최유력 "
-                "방향을 교체하지 않는다. "
-                "다리를 늘리면 마진도 누적되므로 고배당 조합은 여전히 고위험이다. "
-                "단폴은 '한경기' 로 지정된 경기만 구매할 수 있다.",
+        "odds_bins": grades.get("odds_bins", []),
+        "note": "과거 평균도 손실이다. 2폴은 각 구간의 평균 환급률을 곱한 추정치다.",
     }
 
 

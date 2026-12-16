@@ -146,11 +146,8 @@ test("prestart without record requires exact current option, valid source snapsh
   const option = { market: "승패", label: "", 선택: "홈", 배당: 1.59, 시장확률: .6007 };
   const g = game({ prediction_record: null, _liveState: null, options: [option] });
   const today = { generated_at: "2026-09-05T03:00:00Z", candidates: [candidate({ market_prob: .6007, predicted_hit_prob: .6007 })] };
-  const [row] = track([g], today, early);
-  assert.equal(row.source, "current");
-  assert.equal(row.originalOdds, 1.59);
-  assert.equal(row.openingProbability, .6007);
-  assert.equal(track([{ ...g, options: [{ ...option, 시장확률: .600733 }] }], today, early).length, 1);
+  assert.deepEqual(track([g], today, early), []);
+  assert.equal(track([{ ...g, options: [{ ...option, 시장확률: .600733 }] }], today, early).length, 0);
   for (const changes of [{ predicted_hit_prob: .5499 }, { odds: 1.49 }]) {
     assert.deepEqual(track([g], { ...today, candidates: [candidate({
       market_prob: .6007, predicted_hit_prob: .6007, ...changes,

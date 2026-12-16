@@ -37,7 +37,7 @@ export function AiMethodology({ id = "ai-method", showLink = true }) {
       <div className="ai-method-heading">
         <div>
           <p>현재 AI 사용 범위</p>
-          <h2 id={`${id}-title`}>최종 추천은 예상 적중확률로 고르고, 검증된 AI만 확률에 반영합니다</h2>
+          <h2 id={`${id}-title`}>AI 예측은 비교용으로 기록합니다</h2>
         </div>
         {showLink && SHOW_PICK_METHOD && <a href="research.html#ai-model">픽 선택 방식 보기</a>}
       </div>
@@ -54,7 +54,7 @@ export function AiMethodology({ id = "ai-method", showLink = true }) {
         ))}
       </ol>
       <p className="ai-method-foot">
-        경기별 방향은 2.20 미만 유효 후보의 최종 적중확률로 고릅니다. 1.50 경계는 저배당 수익폭 표시이며, 다폴 조합의 배당칸은 별도로 1.50~2.20을 사용합니다. 검증된 AI 보정이 없으면 배당 기반 시장확률로 복귀합니다.
+        적중확률은 배당을 기준으로 계산합니다. 프로토 마진을 넘는 수익성을 입증한 모델은 없습니다.
       </p>
     </section>
   );
@@ -111,8 +111,8 @@ export function AiDecisionPath({ decision }) {
               ? "현재 배당에서 1.50 미만 시장 최유력을 경기 방향으로 다시 판정했습니다."
               : "현재 배당에서 1.50~2.20 후보 중 최종 예상 적중확률이 가장 높은 선택으로 다시 판정했습니다."
             : decision.liveOddsRecalculated
-            ? "실시간 배당으로 배당 기반 시장확률과 최종 판정을 다시 계산했습니다. 구조 AI와 이전 가격의 추천값은 반영하지 않았습니다."
-            : "판정 원장이 늦게 갱신되어 현재 배당의 시장 최유력 후보를 안전 규칙으로 다시 계산했습니다. 구조 AI와 레거시 추천값은 반영하지 않았습니다."}
+            ? "실시간 배당으로 배당 기반 시장확률과 최종 판정을 다시 계산했습니다. 구조 AI와 이전 가격의 예측값은 반영하지 않았습니다."
+            : "판정 원장이 늦게 갱신되어 현재 배당의 시장 최유력 후보를 안전 규칙으로 다시 계산했습니다. 구조 AI와 이전 예측값은 반영하지 않았습니다."}
         </p>
       )}
       {decision.action === "withhold" && !!decision.withholdReasons?.length && (

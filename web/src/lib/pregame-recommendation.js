@@ -1,4 +1,5 @@
 import { scheduledAt } from "./match-status.js";
+import { isPassRecommendation } from "./recommendation-policy.js";
 
 /** Show the exact recorded selection, including its frozen price after T-30. */
 export function pregameRecommendation(game, { frozen = false } = {}) {
@@ -6,7 +7,8 @@ export function pregameRecommendation(game, { frozen = false } = {}) {
   const pick = record?.pick;
   const kickoff = scheduledAt(game);
   const captured = Date.parse(record?.captured_at);
-  if (pick?.version !== "featured-pregame-v1" || !record.prediction_snapshot_id ||
+  if (pick?.version !== "featured-pregame-v1" || isPassRecommendation(pick, frozen) ||
+      !record.prediction_snapshot_id ||
       !Number.isFinite(kickoff) || Date.parse(record.kickoff) !== kickoff ||
       !Number.isFinite(captured) || captured >= kickoff - 1800000 ||
       !pick.selection_id || !pick.offer_id ||

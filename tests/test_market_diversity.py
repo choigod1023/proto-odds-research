@@ -85,7 +85,7 @@ def test_noninteger_three_way_handicap_rejected():
     assert extract_candidates("[핸디 3way] 무 -1.5")==[]
     assert extract_candidates("[핸디 2way] 원정 -1.5")==[]
 
-def test_snapshot_keeps_winner_but_versions_new_actual_market_recommendation():
+def test_snapshot_tracks_winner_and_versions_market_pass():
     g=fixture();e=event();snapshot=build_decision_snapshot(g,as_of=AT,built_at=AT,tipster_votes=[e])
     other=build_decision_snapshot(fixture(),as_of=AT,built_at=AT,tipster_votes=[])
     assert g["market_candidates"]["offers"][0]["selection"]=="오버"
@@ -95,4 +95,7 @@ def test_snapshot_keeps_winner_but_versions_new_actual_market_recommendation():
         assert snapshot[key]==other[key]
     assert snapshot['input_revision_hash'] != other['input_revision_hash']
     assert g['market_recommendations']['items'][0]['selection']=='오버'
-    assert g['market_recommendations']['items'][0]['candidate_only'] is False
+    assert g["market_recommendations"]["items"][0]["candidate_only"] is True
+    for item in (snapshot, g["추천"], g["tipster_hybrid"], g["market_recommendations"]["items"][0]):
+        assert item["recommendation_status"] == "pass"
+        assert item["automatic_recommendation"] is False

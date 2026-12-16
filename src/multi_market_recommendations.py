@@ -18,15 +18,10 @@ from league_handicap import INTERNATIONAL_MODEL, MODELS as LEAGUE_HANDICAP_MODEL
 from league_handicap import recommend as league_handicap_pick
 from market_pick_frontier import ARM_NAMES, FINAL, MODELS, choose_final, market_estimate, score_pick
 from public_tipster_votes import kickoff
+from recommendation_policy import recommendation_fields
 
 VERSION = 'multi-market-recommendations-v1'
 RULE_SOURCE = 'https://www.sportstoto.co.kr/terms_allocation.php'
-# 2026-12-16: odds-only picks lost the ~13.5% margin (2,819 bets, ROI -12.6%) and no
-# Proto segment beat the margin in the preregistered 2023/2024 study.  They are kept as
-# settled research records but published as a pass, never as an automatic pick.
-PASS_MODELS = frozenset({'market-baseline-v1'})
-PASS_REASON = 'market_baseline_no_validated_edge'
-PASS_EVIDENCE = 'docs/research/2026-12-16-market-edge-report.md'
 
 
 def is_pass(item):
@@ -259,15 +254,11 @@ def build(game, rows, as_of, built_at, *, distribution=None, market_candidates=N
                     'p_push': model_arm['p_push'] if model_arm is not None else None,
                     'estimated_roi': model_arm['estimated_roi'] if model_arm is not None else None,
                     'validation_status': 'user_authorized_unvalidated', 'validated_edge': False,
-                    'automatic_recommendation': model not in PASS_MODELS,
-                    'candidate_only': model in PASS_MODELS,
-                    'recommendation_status': 'pass' if model in PASS_MODELS else 'recommended',
+                    **recommendation_fields(model),
                     'source_ids': sorted({e['source_url'] for e in evidence})[:8] if vote else ['proto_official_current_market'],
                     'source_evidence': deepcopy(evidence[:32]), 'comparisons': comparisons,
                     'rule_source': RULE_SOURCE, 'tipster_vote': vote_summary, 'market_observed_at': price_time.isoformat(),
                     'selection_source': 'exact_line_vote' if vote else 'market_fallback_no_exact_line_votes'}
-            if model in PASS_MODELS:
-                item.update(pass_reason=PASS_REASON, pass_evidence=PASS_EVIDENCE)
             if model_arm is not None:
                 item.update(selection_source='frozen_league_handicap_model',
                             model_artifact_sha256=model_arm['model_artifact_sha256'],
@@ -275,8 +266,8 @@ def build(game, rows, as_of, built_at, *, distribution=None, market_candidates=N
             result['items'].append(item)
         except (ValueError, TypeError, KeyError, OverflowError) as exc:
             result['rejected'].append({'game_no': key[0], 'market': key[1], 'label': key[2], 'reason': str(exc)[:140]})
-    result['status'] = 'recommended' if result['items'] else result['status']
     if result['items']:
+        result['status'] = 'pass' if all(map(is_pass, result['items'])) else 'recommended'
         choose_final(result['items'])
         result['pick_comparison_version'] = 'exact-market-frontier-v1'
     result['evidence_hash'] = _hash({k: v for k, v in result.items() if k != 'generated_at'})

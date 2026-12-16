@@ -3,6 +3,8 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import math
 
+from recommendation_policy import recommendation_allowed, recommendation_fields
+
 KST = timezone(timedelta(hours=9))
 POLICY = "daily-p55-o150-unbounded-v4"
 MIN_HIT = .55
@@ -34,17 +36,21 @@ def selection_key(row):
                     ("round", "game_no", "market", "market_label", "sel"))
 
 
+def _model(row):
+    return row.get("selection_policy") or row.get("decision_model")
+
+
+def _highlight_candidate(row):
+    """Keep measuring the former threshold without publishing it as a pick."""
+    return (stamp(row.get("kickoff_at")) is not None and row.get("market") != "홀짝"
+            and row.get("final_reversal") is not True and row.get("is_market_favorite") is not False
+            and 1.5 <= number(row.get("odds")) and MIN_HIT <= probability(row) < 1)
+
+
 def highlights(candidates):
     """Parity-tested against the browser's dailyHighlightedSelections."""
-    result = set()
-    for row in candidates:
-        kickoff = stamp(row.get("kickoff_at"))
-        if (not kickoff or row.get("market") == "홀짝" or row.get("final_reversal") is True
-                or row.get("is_market_favorite") is False
-                or not 1.5 <= number(row.get("odds")) or not MIN_HIT <= probability(row) < 1):
-            continue
-        result.add(selection_key(row))
-    return result
+    return {selection_key(row) for row in candidates
+            if recommendation_allowed(_model(row)) and _highlight_candidate(row)}
 
 
 def capture_history(payload, previous, now):
@@ -53,7 +59,6 @@ def capture_history(payload, previous, now):
     if not published or published > now:
         return history
     candidates = list(payload.get("candidates") or []) + list(payload.get('selection_withholds') or [])
-    chosen = highlights(candidates)
     for row in candidates:
         kickoff = stamp(row.get("kickoff_at"))
         # Old imported timestamps cannot fabricate a pregame publication today.
@@ -80,13 +85,31 @@ def capture_history(payload, previous, now):
                   "decision_pipeline_applied", "has_validated_edge",
                   "probability_method", "probability_version", "is_market_favorite", "price_source",
                   "selection_policy", "selection_policy_applied", "selection_revision", "tipster_selection")
-        history[key] = {**{k: row.get(k) for k in fields}, "id": key,
+        eligible = _highlight_candidate(row)
+        status = recommendation_fields(_model(row)) if row.get("sel") else {}
+        history[key] = {**{k: row.get(k) for k in fields}, "id": key, **status,
                         "published_at": published.isoformat(), "recorded_at": now.isoformat(),
-                        "recommended": selection_key(row) in chosen, "policy": POLICY,
+                        "highlight_candidate": eligible, "policy": POLICY,
+                        "recommended": eligible and status.get("automatic_recommendation") is True,
                         "probability": probability(row)}
     # Retain every outcome equally. Empty/partial responses never erase history.
     return {k: r for k, r in history.items()
             if stamp(r.get("kickoff_at")) and stamp(r["kickoff_at"]) >= now - timedelta(days=90)}
+
+
+def performance(history):
+    """Daily archive counts are per captured revision, not per unique fixture."""
+    def group(entries):
+        results = [entry.get("result") for entry in entries]
+        hits, misses, refunds = (results.count(key) for key in ("hit", "miss", "void"))
+        settled = hits + misses + refunds
+        return dict(captured=len(results), settled=settled, pending=len(results) - settled,
+                    hits=hits, misses=misses, refunds=refunds)
+
+    passes = group(r for r in history.values() if r.get("recommendation_status") == "pass")
+    active = group(r for r in history.values() if r.get("recommended") is True
+                   and r.get("recommendation_status") != "pass")
+    return {**active, "passes": passes}
 
 
 def settle_history(history, odds, now):

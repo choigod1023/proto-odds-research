@@ -1769,7 +1769,7 @@ def main() -> int:
         },
         "note": ("승패/승무패와 언더오버·핸디캡을 상품별로 구분합니다. 같은 상품의 경기 전 유효 픽스터 투표가 있으면 "
                  "최다 득표 방향을 선택하고, 없으면 시장 최유력으로 표시합니다. 동률·자료 장애·정산 규칙 미확인은 보류합니다."),
-        "warning": ("시장별 자동 추천은 사용자 승인 정책이며 수익성은 미검증입니다. "
+        "warning": ("프로토 마진을 넘은 모델은 없어 모델 선택은 패스로 기록합니다. "
                     "구조 모델과 선수 정보 AI는 연구·설명 단계로 분리되어 최종 확률을 바꾸지 않습니다. "
                     "정산 적중률은 경기 전에 저장된 추천 원장만 집계합니다. "
                     "스코어 전망은 아직 추천 확률을 바꾸지 않는 연구값입니다."),
@@ -1783,7 +1783,7 @@ def main() -> int:
     deduplicate_game_sections(doc)
     persist_artifact("picks_v2", doc, OUT / "picks_v2.json")
     print(f"\n경기 {len(out)} (예정 {len(live_g)} / 정산 {len(past_g)})")
-    if tally:
+    if tally and tally["n"] and tally["roi"] is not None:
         print(f"정산 추천 성적: {tally['wins']}/{tally['n']} "
               f"({tally['hit_rate']:.1%}) · 수익률 {tally['roi']:+.2%}")
     print("저장: runtime artifact picks_v2")

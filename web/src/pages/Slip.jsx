@@ -80,7 +80,7 @@ export default function Slip() {
               <td className="border-b border-rule2 p-2 whitespace-nowrap">{row.market}{row.label ? <><br /><span className="text-ink3">{row.label}</span></> : null}</td>
               <td className="border-b border-rule2 p-2"><div className="flex flex-wrap gap-2">{row.selections.map((selection) =>
                 <span key={selection.name} className={`inline-flex min-w-[92px] justify-between gap-3 rounded-md border px-2.5 py-1.5 ${selection.recommended ? "border-signal bg-signal text-white ring-2 ring-signal/20" : "border-rule"}`}
-                  title={selection.recommended ? "오늘의 베팅 추천 선택" : undefined}>
+                  title={selection.recommended ? "오늘의 관심 픽" : undefined}>
                   <span>{selection.recommended ? "★ " : ""}{selection.name}</span><b className="tnum">{odds(selection.value)}</b>
                 </span>)}</div></td>
             </tr>)}</tbody>

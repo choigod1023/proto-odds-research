@@ -17,7 +17,7 @@ test('count headline, small scope, labeled tiles and honest empty state',async()
     assert.match(html,/aria-pressed="true">전체/);
     for (const label of ['축구','야구','농구','배구','아이스하키']) assert.ok(html.includes(`>${label}</button>`));
     assert.match(html,/class="recommendation-result-scope">당시 추천 정책 기준/);
-    assert.match(html,/현재 55%·배당 1.50 이상 정책만의 성적이 아닙니다/);
+    assert.match(html,/패스 제외/);
     assert.match(html,/경기당 마지막 추천 한 건/);
     assert.equal((html.match(/aria-haspopup="dialog"/g)||[]).length,10);
     assert.doesNotMatch(html.match(/<h2>.*?<\/h2>/)[0],/%/);

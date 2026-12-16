@@ -103,7 +103,7 @@ from tests.test_live_market_refresh import admissible_votes_for_offer_ledger_reg
 
 
 def test_featured_pick_freezes_one_offer_and_settles_independently(tmp_path):
-    from featured_pick import performance
+    from featured_pick import choose, performance
 
     odds = feed()
     odds["markets"]["102"]["7101"] = {
@@ -129,9 +129,12 @@ def test_featured_pick_freezes_one_offer_and_settles_independently(tmp_path):
     frozen = deepcopy(runtime.records()[0])
     event = frozen["event_id"]
     pick = runtime.featured_records()[event]["pick"]
+    assert choose(game, game["decision_snapshot"]) is None
+    assert pick["recommendation_status"] == "pass" and not pick["automatic_recommendation"]
     assert pick["market"] == "언더오버"
     assert pick["odds"] == 1.51
-    assert performance(runtime.featured_records())["pending"] == 1
+    assert performance(runtime.featured_records())["pending"] == 0
+    assert performance(runtime.featured_records())["passes"]["pending"] == 1
 
     clock[0] = datetime(2026, 8, 30, 14, tzinfo=UTC)
     odds["generated_at"] = "2026-08-30T13:00:00+00:00"
@@ -145,13 +148,14 @@ def test_featured_pick_freezes_one_offer_and_settles_independently(tmp_path):
     assert runtime.records()[0] == frozen
     assert runtime.ui_records()[event]["result"] == "miss"
     assert runtime.featured_records()[event]["result"]["net_units"] == "0.51"
-    assert performance(runtime.featured_records())["roi"] == .51
-    assert performance(runtime.featured_records())["hit_rate"] == 1
+    assert performance(runtime.featured_records())["roi"] is None
+    assert performance(runtime.featured_records())["passes"]["roi"] == .51
+    assert performance(runtime.featured_records())["passes"]["hit_rate"] == 1
 
     odds["generated_at"] = "2026-08-30T13:01:00+00:00"
     odds["markets"]["102"]["7101"]["result"] = "취소"
     assert settle_live_market_results(odds, runtime) == 1
-    summary = performance(runtime.featured_records())
+    summary = performance(runtime.featured_records())["passes"]
     assert (summary["captured"], summary["settled"], summary["refunds"]) == (1, 1, 1)
     assert summary["roi"] == 0 and summary["hit_rate"] is None
 

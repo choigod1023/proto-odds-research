@@ -35,6 +35,8 @@ def recommendation_signature(payload: dict) -> dict:
     recommendation = payload.get("recommendation") or {}
     return {"action": recommendation.get("action"),
             "recommended_target": recommendation.get("recommended_target"),
+            "loss_choice": [_selection_key(row) for row in
+                            (payload.get("loss_choice") or {}).get("picks") or []],
             "solo": _selection_key(payload["solo"]) if payload.get("solo") else None,
             "plans": plans}
 
@@ -46,7 +48,7 @@ def _reason(previous: dict | None, current: dict) -> str:
     new = recommendation_signature(current)
     if old["action"] != new["action"]:
         return "recommendation_status_changed"
-    if old["plans"] != new["plans"] or old["solo"] != new["solo"]:
+    if any(old[key] != new[key] for key in ("plans", "solo", "loss_choice")):
         return "live_market_pick_changed"
     return "prices_recalculated"
 

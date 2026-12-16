@@ -14,15 +14,27 @@ test('recommendations preserve product identity and never turn votes into probab
   const found=currentMarketRecommendations(game,options);
   assert.equal(found.length,1);assert.equal(found[0].option,options[1]);
   const html=renderToStaticMarkup(createElement(View,{recommendations:found,onSelect:()=>{}}));
-  for(const text of ['사전 픽','오버','수익성 미검증','57.0%','8.3%','10.0%','M0','source','선택 목록']) assert.ok(html.includes(text),text);
-  const vote=renderToStaticMarkup(createElement(View,{recommendations:[{item:{...item,probability_basis:'vote_share'},option:options[1]}]}));
+  assert.match(html,/data-recommendation-status="pass"/);
+  assert.match(html,/<b>언더오버 U 2\.5 · 패스<\/b>/);
+  assert.doesNotMatch(html,/<button|선택 목록|언더오버 U 2\.5 · (언더|오버)|57\.0%|8\.3%/);
+
+  // Unmarked historical records retain the original pick and probability disclosure.
+  const historical=(record,option=options[1])=>renderToStaticMarkup(createElement(View,{
+   recommendations:[{item:record,option,saved:true,capturedAt:'2026-11-05T23:13:19Z'}],
+   onSelect:()=>{},
+  }));
+  const original=historical(item);
+  for(const text of ['사전 픽','언더오버 U 2.5 · 오버','수익성 미검증','57.0%','8.3%','10.0%','M0','출처 source']) assert.ok(original.includes(text),text);
+  assert.doesNotMatch(original,/<button|data-recommendation-status="pass"/);
+  const vote=historical({...item,probability_basis:'vote_share'});
   assert.doesNotMatch(vote,/57\.0%|8\.3%/);assert.match(vote,/예상 적중확률 미제공/);
-  const market=renderToStaticMarkup(createElement(View,{recommendations:[{item:{...item,probability_basis:'market_conditional_decisive'},option:options[1]}]}));
+  const market=historical({...item,probability_basis:'market_conditional_decisive'});
   assert.match(market,/57\.0%/);assert.match(market,/배당 기반 · 무효 제외 조건부/);
   const sourceItem={...item,source_ids:['proto_official_current_market']};
   const current=renderToStaticMarkup(createElement(View,{recommendations:[{item:sourceItem,option:options[1]}]}));
-  const saved=renderToStaticMarkup(createElement(View,{recommendations:[{item:sourceItem,option:{...options[1],배당:1.47},saved:true,capturedAt:'2026-11-05T23:13:19Z'}]}));
-  assert.match(current,/출처 현재 프로토 배당/);
+  const saved=historical(sourceItem,{...options[1],배당:1.47});
+  assert.match(current,/언더오버 U 2\.5 · 패스/);
+  assert.doesNotMatch(current,/출처 기록 당시 프로토 배당|proto_official_current_market/);
   assert.match(saved,/출처 기록 당시 프로토 배당/);
   assert.match(saved,/배당 1\.90배/);assert.match(saved,/예상 수익률 8\.3%/);
   assert.doesNotMatch(saved,/출처 현재 프로토 배당/);

@@ -88,10 +88,16 @@ test('partially settled independent picks remain visible without hiding already 
     featured_pick_record:{result:null}, market_prediction_record:{market_recommendations:{items:[{offer_id:'a'},{offer_id:'b'}]},
       market_recommendation_results:{a:{result:'hit'}}}};
   const notice = matchRefreshNotice(pending, {now});
-  assert.match(notice.body, /경기 추천 1픽 · 시장별 픽/);
+  assert.match(notice.body, /경기별 1픽 · 시장별 픽/);
   assert.doesNotMatch(notice.body, /승패·승무패 픽/);
   assert.equal(notice.title, '경기 종료 · 공식 상품 정산 대기');
   assert.equal(matchRefreshNotice({...game, status:'정산'}, {now}), null);
+});
+
+test('passes do not trigger unsettled recommendation warnings', () => {
+  const pass = {recommendation_status:'pass'};
+  assert.equal(matchRefreshNotice({...game, status:'정산', prediction_record:pass,
+    featured_pick_record:{pick:pass}, market_prediction_record:{market_recommendations:{items:[pass]}}}, {now}), null);
 });
 
 test('score-derived hits remain provisional; official/ledger grades keep their final label', () => {

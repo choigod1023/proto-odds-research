@@ -1,4 +1,4 @@
-import { finalRecommendedSelection, hitProbabilityOf,
+import { isPassRecommendation, finalRecommendedSelection, hitProbabilityOf,
   recommendationPriority } from "./recommendation-policy.js";
 import { DAILY_HIGHLIGHT_MIN_HIT } from "./unified-recommendation.js";
 
@@ -35,13 +35,14 @@ export function predictionForGame(options = []) {
   return {
     option,
     probability: hitProbabilityOf(option),
-    recommendation: recommended && hitProbabilityOf(option) >= DAILY_HIGHLIGHT_MIN_HIT
+    recommendation: isPassRecommendation(option) ? "pass" : recommended && hitProbabilityOf(option) >= DAILY_HIGHLIGHT_MIN_HIT
       ? (priority === 1 ? "recommend" : "weak")
       : "watch",
   };
 }
 
 export const predictionStrengthLabel = (prediction) => ({
+  pass: "패스",
   recommend: "추천",
   weak: "약한 추천",
   market: "관망",

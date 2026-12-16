@@ -13,12 +13,12 @@ export function TodayPicksBoard({ games = [], today = null, currentToday = null,
   const finished = picks.filter((pick) => pick.phase === "finished");
   const recommendations = picks.filter((pick) => pick.source !== "recorded").length;
   return (
-    <section className="mb-5 min-w-0" aria-label="관심 픽과 검증된 추천">
+    <section className="mb-5 min-w-0" aria-label="과거 관심 픽과 사전 기록">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="m-0 text-[17px] font-bold tracking-tight">관심 픽 <span className="tnum text-ink3">{recommendations}</span></h2>
-        <p className="m-0 text-[12px] text-ink3">관심 픽은 기존 자격 기준을 통과한 후보이며 수익성이 검증된 추천이 아닙니다. 당시 추천 기록은 변경하지 않습니다.</p>
+        <p className="m-0 text-[12px] text-ink3">당시 기준을 통과한 관심 픽과 경기 전 기록입니다</p>
       </div>
-      <p className="mb-3 text-[12px] text-ink3">관심 기준: 예상 적중 55% 이상 · 배당 1.50 이상 · 상한 없음. 조건 미달 경기는 채우지 않습니다.</p>
+      <p className="mb-3 text-[12px] text-ink3">이전 관심 기준 · 예상 적중 55% 이상 · 배당 1.50 이상</p>
       <Card className="mb-3 p-4 text-[13px]" aria-label="검증된 추천">
         <h3 className="m-0 font-semibold">검증된 추천 0개 · 검증 대기</h3>
         <p>현재 수익성과 안정성 검증을 통과한 정책은 없습니다. 높은 확률이나 과거 적중만으로 승격하지 않습니다.</p>

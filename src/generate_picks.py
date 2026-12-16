@@ -21,6 +21,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from recommendation_policy import recommendation_fields  # noqa: E402
 from commentary import make_preview, make_short          # noqa: E402
 from elo_model import fit_logistic, load_results, prob_home, run_elo  # noqa: E402
 from snapshot import UNPLAYED, _fetch, find_live_rounds  # noqa: E402
@@ -191,6 +192,7 @@ def main() -> int:
             fa = form_for_game(forms.get(ka), game_time)
 
             picks.append({
+                **recommendation_fields("legacy-elo"),
                 "round": rnd, "game_no": r.game_no, "date": r.date_text,
                 "sport": r.sport, "league": r.league,
                 "home": ht, "away": at,
