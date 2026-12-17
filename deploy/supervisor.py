@@ -52,6 +52,7 @@ LOOPERS = [
     # 실제 타선 공개 여부를 변경 이벤트로 저장한다.
     ("무료 야구 컨텍스트", [sys.executable, "-u", "src/baseball_context_watch.py"], 1800),
     ("해외 배당", [sys.executable, "-u", "src/overseas_watch.py"], 900),
+    ("유럽 축구 결과·배당", [sys.executable, "-u", "src/football_data_sync.py"], 86400),
     # 공개 HTML만 저빈도로 읽는다. 첫 관측은 baseline으로 두고 이후에 관측한
     # 미결 픽만 전향적으로 검증한다.
     ("공개 픽스터", [sys.executable, "-u", "src/pickster_watch.py"], 900),

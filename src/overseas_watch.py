@@ -51,6 +51,15 @@ SOURCES = {
     "KBO": "/baseball/south-korea/kbo/fixtures/",
     "NPB": "/baseball/japan/npb/fixtures/",
     "K리그1": "/football/south-korea/k-league-1/fixtures/",
+    "NBA": "/basketball/usa/nba/fixtures/",
+    "KBL": "/basketball/south-korea/kbl/fixtures/",
+    "EPL": "/football/england/premier-league/fixtures/",
+    "라리가": "/football/spain/laliga/fixtures/",
+    "세리에A": "/football/italy/serie-a/fixtures/",
+    "분데스리": "/football/germany/bundesliga/fixtures/",
+    "프리그1": "/football/france/ligue-1/fixtures/",
+    "KOVO남": "/volleyball/south-korea/volleyball-league/fixtures/",
+    "KOVO여": "/volleyball/south-korea/volleyball-league-women/fixtures/",
 }
 
 _TAG = re.compile(r"<[^>]+>")
@@ -66,7 +75,7 @@ def _session() -> requests.Session:
     return s
 
 
-def parse_fixtures(html: str) -> list[dict]:
+def parse_fixtures(html: str, *, ways: int | None = None) -> list[dict]:
     """예정 경기 행 → (팀, 킥오프, 배당).
 
     결과 페이지와 달리 스코어가 없고 킥오프 시각이 들어간다.
@@ -76,8 +85,8 @@ def parse_fixtures(html: str) -> list[dict]:
         if "data-odd" not in tr:
             continue
         m_a = re.search(r'class="in-match"[^>]*>(.*?)</a>', tr, re.S)
-        odds = re.findall(r'data-odd="([\d.]+)"', tr)
-        if not m_a or len(odds) < 2:
+        odds = re.findall(r'data-odd="(\d+(?:\.\d+)?)"', tr)
+        if not m_a or len(odds) not in (2, 3) or (ways and len(odds) != ways):
             continue
         txt = _TAG.sub("", m_a.group(1)).strip()
         if " - " not in txt:
@@ -87,7 +96,7 @@ def parse_fixtures(html: str) -> list[dict]:
         rows.append({
             "home_en": home_en, "away_en": away_en,
             "kickoff": (m_dt.group(1).strip() if m_dt else ""),
-            "odds": [float(o) for o in odds[:3]],
+            "odds": [float(o) for o in odds],
         })
     return rows
 
@@ -113,15 +122,14 @@ def poll(sess: requests.Session) -> int:
     out = []
     for league, path in SOURCES.items():
         try:
-            r = sess.get(BASE + path, timeout=25)
-            games = parse_fixtures(r.text) if r.status_code == 200 else []
+            r = sess.get(BASE + path, timeout=20)
+            ways = 3 if path.startswith("/football/") else 2
+            games = parse_fixtures(r.text, ways=ways) if r.status_code == 200 else []
         except Exception as e:                       # noqa: BLE001
             print(f"  [{league}] 오류 {type(e).__name__}", flush=True)
             games = []
         for g in games:
-            od = g["odds"]
-            # 2-way 는 앞의 둘, 3-way(축구)는 셋을 다 쓴다
-            use = od if len(od) >= 3 else od[:2]
+            use = g["odds"]
             if any(o <= 1 for o in use):
                 continue
             ov = sum(1 / o for o in use)
