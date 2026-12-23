@@ -22,7 +22,7 @@
   · 같은 경기의 다른 마켓끼리는 한 장에 못 담는다 → 모든 다리는 서로 다른 경기
   · 회차당 1인 10만원 · 투표권당 적중금 상한 1억원
 
-현재 운영 화면은 아래 목표배당 연구와 별도로 loss_choice만 비교용으로 표시한다.
+현재 운영 화면은 아래 목표배당 연구와 별도로 loss_choice와 hit_choice만 비교용으로 표시한다.
 한경기구매 지정 정보가 없으면 같은 회차의 서로 다른 두 경기만 비교한다.
 
 사용:
@@ -438,15 +438,14 @@ def legs_today(now: datetime | None = None, live_prices: dict | None = None,
     )
 
 
-def loss_choice(offers: list[dict], grades: dict) -> dict | None:
-    """모델 보정 전 가격으로만 단폴 또는 같은 회차의 2폴 손실을 비교한다."""
+def _with_history(offers: list[dict], grades: dict) -> list[dict]:
+    """시장 최유력 가격에 (마켓, 배당대) 과거 평균 수익률을 연결한다."""
     cells = {(r["fam"], r["bin"]): r for r in grades.get("market_bins") or []}
     bands = {r["bin"]: r for r in grades.get("odds_bins") or []}
-    eligible = []
+    rows = []
     for row in offers:
         odds = row["odds"]
-        if (not 1 < odds < 5 or not row["is_market_favorite"] or row["market_gap"] <= 0
-                or not (row["n_way"] == 2 or row["market"] == "승무패")):
+        if not 1 < odds < 5 or not row["is_market_favorite"] or row["market_gap"] <= 0:
             continue
         # loss_filter의 pd.cut은 1.50도 (1.3, 1.5]에 넣는다.
         band = next(label for (_, hi), label in zip(BINS, LABELS) if odds <= hi)
@@ -454,14 +453,49 @@ def loss_choice(offers: list[dict], grades: dict) -> dict | None:
         roi = grade.get("roi") if grade else None
         if not isinstance(roi, (float, int)) or not -1 < roi < 0:
             continue
-        eligible.append({**row, "bin": band, "historical_roi": roi,
-                         "historical_source": "market_bins" if "fam" in grade else "odds_bins"})
+        rows.append({**row, "bin": band, "historical_roi": roi,
+                     "historical_source": "market_bins" if "fam" in grade else "odds_bins"})
+    return rows
 
-    def rank(picks):
-        return (sum(p["odds"] > 1.3 for p in picks),
-                -math.prod(1 + p["historical_roi"] for p in picks),
-                math.prod(p["odds"] for p in picks))
 
+def loss_choice(offers: list[dict], grades: dict) -> dict | None:
+    """모델 보정 전 가격으로만 단폴 또는 같은 회차의 2폴 손실을 비교한다."""
+    return _best_choice(
+        [row for row in _with_history(offers, grades)
+         if row["n_way"] == 2 or row["market"] == "승무패"],
+        lambda picks: (sum(p["odds"] > 1.3 for p in picks),
+                       -math.prod(1 + p["historical_roi"] for p in picks),
+                       math.prod(p["odds"] for p in picks)))
+
+
+def hit_choice(offers: list[dict], grades: dict) -> dict | None:
+    """마켓을 가리지 않고 시장 기준 적중확률이 가장 높은 선택을 고른다.
+
+    2024~26년 460회차 재현: 손실 최소보다 적중률은 높지만 배당이 낮아
+    수익률은 나아지지 않았다. 수익성 개선 규칙이 아니다.
+    """
+    return _best_choice(
+        _with_history(offers, grades),
+        lambda picks: (sum(p["odds"] > 1.3 for p in picks),
+                       -math.prod(p["market_prob"] for p in picks),
+                       math.prod(p["odds"] for p in picks)))
+
+
+MARKET_CANDIDATE_FIELDS = (
+    "event_key", "kickoff_at", "round", "game_no", "date", "sport", "league", "match",
+    "home", "away", "market", "market_label", "sel", "odds", "bin", "single_eligible",
+    "market_prob", "historical_roi", "historical_source")
+
+
+def market_candidates(offers: list[dict], grades: dict) -> list[dict]:
+    """전 마켓의 최유력 선택을 확률순으로 보여 준다. 추천이나 성적 원장이 아니다."""
+    return [{key: row[key] for key in MARKET_CANDIDATE_FIELDS}
+            for row in sorted(_with_history(offers, grades),
+                              key=lambda r: (-r["market_prob"], r["odds"], r["kickoff_at"]))]
+
+
+def _best_choice(eligible: list[dict], rank) -> dict | None:
+    """한경기구매가 있으면 단폴, 없으면 같은 회차의 서로 다른 두 경기를 고른다."""
     singles = [[row] for row in eligible if row["single_eligible"]]
     if singles:
         picks = min(singles, key=rank)
@@ -483,6 +517,7 @@ def loss_choice(offers: list[dict], grades: dict) -> dict | None:
         return None
     return {"legs": len(picks), "picks": picks,
             "actual_odds": round(math.prod(p["odds"] for p in picks), 4),
+            "market_hit_prob": round(math.prod(p["market_prob"] for p in picks), 4),
             "historical_expected_roi": round(math.prod(
                 1 + p["historical_roi"] for p in picks) - 1, 6)}
 
@@ -980,6 +1015,9 @@ def build() -> dict:
     research = legs_today(source=source, research=True, preserve_offers=True)
     grades = load_runtime_artifact("loss_grades", GRADES) or {}
     choice = loss_choice(research, grades)
+    hit = hit_choice(research, grades)
+    # 투표 정책은 승패·승무패만 다루므로, 아래에서 다른 마켓이 빠지기 전에 만든다.
+    all_markets = market_candidates(operational, grades)
     enriched = _enrich_candidates(operational + research)
     from fixed_tipster_hybrid import VERSION as TIPSTER_VOTE_VERSION
     legacy = [c for c in enriched[:len(operational)] if c.get('selection_policy') != TIPSTER_VOTE_VERSION]
@@ -1012,7 +1050,8 @@ def build() -> dict:
         "year": source.get("year"),
         "probability_method": MARKET_PROBABILITY_METHOD,
         "basis": "한경기구매가 확인되면 단폴, 아니면 같은 회차의 2폴을 비교한다. "
-                 "2방향 또는 승무패 정배 중 1.0~1.3배를 우선하며 5배 이상은 제외한다.",
+                 "손실 최소는 2방향 또는 승무패 정배, 적중 우선은 홀짝을 뺀 전 마켓 정배에서 고른다. "
+                 "둘 다 1.0~1.3배를 우선하며 5배 이상은 제외한다.",
         "n_candidates": len(display_cands),
         "n_primary_candidates": sum(
             1 for candidate in display_cands if candidate.get("recommendation_priority") == "primary"
@@ -1029,6 +1068,8 @@ def build() -> dict:
         "max_leg_odds_exclusive": MAX_AUTO_RECOMMENDATION_ODDS,
         "solo": None,
         "loss_choice": choice,
+        "hit_choice": hit,
+        "market_candidates": all_markets,
         "plans": [],
         "recommendation": {
             "action": "disabled", "recommended_target": None,

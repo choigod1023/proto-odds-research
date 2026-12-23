@@ -467,9 +467,13 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
     () => uniq(pool.flatMap((g) => [...(g.options || []).map((o) => o.market), g.prediction_record?.market])).sort(), [pool]);
   const rounds = useMemo(() => uniq([...pool, ...unlinkedPool].map((g) => g.round).filter((round) => round != null && round !== "").map(String)).sort((a, b) => b - a), [pool, unlinkedPool]);
 
-  const loss = !stale && !isDataStale(today?.generated_at)
-    && !isDataStale(today?.source_generated_at || today?.generated_at)
-    && currentLossChoice(activeToday.loss_choice, data.live, Math.max(clock, Date.now()));
+  const choicesFresh = !stale && !isDataStale(today?.generated_at)
+    && !isDataStale(today?.source_generated_at || today?.generated_at);
+  const choiceNow = Math.max(clock, Date.now());
+  const loss = choicesFresh && currentLossChoice(activeToday.loss_choice, data.live, choiceNow);
+  const hit = choicesFresh && currentLossChoice(activeToday.hit_choice, data.live, choiceNow);
+  const marketCandidates = choicesFresh
+    ? currentMarketCandidates(activeToday.market_candidates, data.live, choiceNow) : [];
   const inLossChoice = (game) => Boolean(loss && loss.picks.some((pick) => matchesLossOffer(game, pick)));
   const games = useMemo(() => {
     const q = f.q.trim().toLowerCase();
@@ -594,7 +598,11 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
           highlightedToday={modalSelection.membership?.recommended === true}
           selections={selections} onSaveBet={selectOption} />
       </GameInfoModal>}
-      <LossChoice choice={loss} />
+      <div className="mb-4 grid gap-3 sm:grid-cols-2">
+        <Choice title="적중 우선" note="홀짝을 뺀 전 마켓에서 적중확률이 가장 높은 선택입니다. 배당이 낮아 수익률이 더 좋지는 않습니다" choice={hit} />
+        <Choice title="덜 잃는 선택" note="과거 평균 손실이 가장 작은 선택입니다" choice={loss} />
+      </div>
+      <MarketCandidates rows={marketCandidates} />
       {stale && (
         <div className="mb-5 rounded-lg border border-amber-300 bg-amber-50 px-5 py-4 text-amber-950">
           <b className="text-[15px]">데이터 갱신이 지연되고 있습니다</b>
@@ -814,16 +822,39 @@ export function currentLossChoice(choice, games, now) {
     && games?.some((game) => matchesLossOffer(game, pick))) ? choice : null;
 }
 
-function LossChoice({ choice }) {
-  const loss = (roi) => "−" + Math.abs(roi * 100).toFixed(1) + "%";
-  return <section className="mb-4 grid gap-2 rounded border border-rule p-4 text-[13px]" aria-label="덜 잃는 선택">
-    <h2 className="m-0 text-[16px] font-semibold">덜 잃는 선택 · {choice ? choice.legs === 1 ? "한경기구매" : "2폴" : "패스"}</h2>
-    <p className="m-0 text-ink3">프로토 마진을 넘는 우위를 입증한 모델은 없습니다</p>
+export function currentMarketCandidates(rows, games, now) {
+  return (rows || []).filter((row) => Date.parse(row.kickoff_at) > now
+    && games?.some((game) => matchesLossOffer(game, row)));
+}
+
+const lossText = (roi) => "−" + Math.abs(roi * 100).toFixed(1) + "%";
+const hitText = (probability) => (probability * 100).toFixed(1) + "%";
+
+export function MarketCandidates({ rows }) {
+  if (!rows.length) return null;
+  const counts = rows.reduce((result, row) => ({ ...result, [row.market]: (result[row.market] || 0) + 1 }), {});
+  return <details className="mb-4 rounded border border-rule p-4 text-[13px]">
+    <summary className="cursor-pointer font-semibold">전 마켓 후보 {rows.length}개 · {Object.entries(counts).map(([market, count]) => `${market} ${count}`).join(" · ")}</summary>
+    <p className="mt-2 mb-0 text-ink3">경기와 마켓마다 가장 유력한 선택을 시장 기준 적중확률이 높은 순서로 보여 줍니다. 추천이 아닙니다</p>
+    <ol className="m-0 mt-2 max-h-[420px] list-none overflow-y-auto p-0">
+      {rows.map((row) => <li key={[row.round, row.game_no, row.market, row.market_label, row.sel].join("|")} className="tnum border-t border-rule2 py-2">
+        <b>{row.market} {row.market_label} {row.sel} · {odds(row.odds)}배 · 적중 {hitText(row.market_prob)}</b>
+        <span className="block text-ink3">{row.round}회차 {row.game_no} · {row.date} · {row.league} · {row.match}{row.single_eligible ? " · 한경기구매" : ""} · 과거 평균 {lossText(row.historical_roi)}</span>
+      </li>)}
+    </ol>
+  </details>;
+}
+
+export function Choice({ title, note, choice }) {
+  return <section className="grid content-start gap-2 rounded border border-rule p-4 text-[13px]" aria-label={title}>
+    <h2 className="m-0 text-[16px] font-semibold">{title} · {choice ? choice.legs === 1 ? "한경기구매" : "2폴" : "패스"}</h2>
+    <p className="m-0 text-ink3">{note}. 프로토 마진을 넘는 우위를 입증한 모델은 없습니다</p>
+    {choice?.market_hit_prob > 0 && <p className="tnum m-0 font-semibold">시장 기준 적중확률 {hitText(choice.market_hit_prob)}</p>}
     {choice && choice.picks.map((p) => <p key={p.event_key} className="tnum m-0">
       {p.round}회차 {p.game_no} · {p.match} · {p.market} {p.market_label} {p.sel} · {odds(p.odds)}배
-      <span className="block text-ink3">{p.historical_source === "market_bins" && p.market + " "}{p.bin}배 구간 과거 평균 {loss(p.historical_roi)}</span>
+      <span className="block text-ink3">{p.historical_source === "market_bins" && p.market + " "}{p.bin}배 구간 과거 평균 {lossText(p.historical_roi)}</span>
     </p>)}
-    {choice?.legs === 2 && <p className="tnum m-0">합산 {odds(choice.actual_odds)}배 · 과거 환급률 기준 추정 {loss(choice.historical_expected_roi)}</p>}
+    {choice?.legs === 2 && <p className="tnum m-0">합산 {odds(choice.actual_odds)}배 · 과거 환급률 기준 추정 {lossText(choice.historical_expected_roi)}</p>}
   </section>;
 }
 

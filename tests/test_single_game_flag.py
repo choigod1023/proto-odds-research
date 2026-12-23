@@ -84,7 +84,7 @@ GRADES = {"odds_bins": [{"bin": "1.0-1.3", "roi": -0.09},
 
 def _offer(event: str, odds: float, single: bool) -> dict:
     return {"event_key": event, "round": 149, "game_no": event, "market": "승패",
-            "n_way": 2, "odds": odds, "is_market_favorite": True, "market_gap": 0.2,
+            "n_way": 2, "odds": odds, "is_market_favorite": True, "market_gap": 0.2, "market_prob": 0.6,
             "single_eligible": single}
 
 

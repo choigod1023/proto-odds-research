@@ -2,6 +2,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import recommendation_refresh
 
@@ -24,12 +26,13 @@ def test_reason_distinguishes_status_changes():
     assert recommendation_refresh._reason(old, status) == "recommendation_status_changed"
 
 
-def test_loss_choice_revision_ignores_price_but_tracks_offer():
-    old = {"loss_choice": {"picks": [{"round": 2, "game_no": 5, "odds": 1.25}]}}
+@pytest.mark.parametrize("name", ["loss_choice", "hit_choice"])
+def test_choice_revision_ignores_price_but_tracks_offer(name):
+    old = {name: {"picks": [{"round": 2, "game_no": 5, "odds": 1.25}]}}
     new = json.loads(json.dumps(old))
-    new["loss_choice"]["picks"][0]["odds"] = 1.28
+    new[name]["picks"][0]["odds"] = 1.28
     assert recommendation_refresh._reason(old, new) == "prices_recalculated"
-    new["loss_choice"]["picks"][0]["game_no"] = 6
+    new[name]["picks"][0]["game_no"] = 6
     assert recommendation_refresh._reason(old, new) == "live_market_pick_changed"
 
 
