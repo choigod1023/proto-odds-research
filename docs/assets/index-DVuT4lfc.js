@@ -1,1 +1,0 @@
-import{i as r,c as o,j as t,r as e}from"./cache-guard-DchOyWVb.js";import{M as i}from"./Markets-gS1ztVIE.js";import"./api-origin-CEhYSJCD.js";import"./live-feed-BT_ZFWCk.js";import"./poll-D-9eezvJ.js";import"./ui-D0WZUh4y.js";import"./live-odds-XBfX8l1l.js";r();o.createRoot(document.getElementById("root")).render(t.jsx(e.StrictMode,{children:t.jsx(i,{})}));
