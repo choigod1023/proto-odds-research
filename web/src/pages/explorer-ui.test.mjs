@@ -13,7 +13,7 @@ test("explorer groups by sport and league and renders only the first league with
     esbuild: { jsx: "automatic" }, optimizeDeps: { noDiscovery: true, include: [] },
     server: { middlewareMode: true, watch: null, hmr: false }, appType: "custom" });
   try {
-    const { GameList, Game, currentLossChoice } = await server.ssrLoadModule("/src/pages/Markets.jsx");
+    const { GameList, Game, Choice, MarketCandidates, currentLossChoice, currentMarketCandidates } = await server.ssrLoadModule("/src/pages/Markets.jsx");
     const base = { year: 2099, date: "09.06(일) 18:00", round: 1, status: "경기전", options: [], sport: "bs" };
     const games = Array.from({ length: 40 }, (_, index) => ({ ...base,
       league: index < 2 ? "A리그" : "B리그", home: `홈${index}`, away: `원정${index}` }));
@@ -28,6 +28,7 @@ test("explorer groups by sport and league and renders only the first league with
     assert.match(html, /덜 잃는 선택만 보기/);
     assert.doesNotMatch(html, /추천만 보기/);
     assert.match(html, /덜 잃는 선택 · 패스/);
+    assert.match(html, /적중 우선 · 패스/);
     const pick = { ...games[0], game_no: 7, market: "승패", sel: "홈", odds: 1.2,
       single_eligible: true, historical_roi: -.065, kickoff_at: "2099-09-06T09:00:00Z" };
     const choice = { picks: [pick], legs: 1, actual_odds: 1.2, historical_expected_roi: -.065 };
@@ -36,6 +37,18 @@ test("explorer groups by sport and league and renders only the first league with
     assert.equal(currentLossChoice(choice, [fixture], Date.parse(pick.kickoff_at)), null);
     assert.equal(currentLossChoice(choice, [{...fixture, _liveOddsChanged: true}], Date.now()), null);
     assert.equal(currentLossChoice({...choice, legs: 2}, [fixture], Date.now()), null);
+    const line = { ...pick, market: "핸디캡", market_label: "H -1.5", odds: 1.4, market_prob: .66 };
+    const lineFixture = { ...games[0], options: [{ 게임번호: 7, market: "핸디캡", label: "H -1.5", 선택: "홈", 배당: 1.4 }] };
+    const kept = currentMarketCandidates([line, { ...line, odds: 1.5 }], [lineFixture], Date.now());
+    assert.deepEqual(kept, [line]);
+    assert.deepEqual(currentMarketCandidates([line], [lineFixture], Date.parse(line.kickoff_at)), []);
+    assert.deepEqual(currentMarketCandidates(undefined, [lineFixture], Date.now()), []);
+    const list = renderToStaticMarkup(createElement(MarketCandidates, { rows: kept }));
+    assert.match(list, /전 마켓 후보 1개 · 핸디캡 1/);
+    assert.match(list, /적중 66\.0%/);
+    const card = renderToStaticMarkup(createElement(Choice, { title: "적중 우선", note: "설명", choice: { ...choice, market_hit_prob: .81 } }));
+    assert.match(card, /적중 우선 · 한경기구매/);
+    assert.match(card, /시장 기준 적중확률 81\.0%/);
     const row = renderToStaticMarkup(createElement(Game, { g: { ...games[0], form_home: { last10: "7승 3패" } }, opts: [], wait: false }));
     assert.match(row, /경기력/);
     assert.match(row, /7승 3패/);

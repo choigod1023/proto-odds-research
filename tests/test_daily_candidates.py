@@ -141,3 +141,51 @@ def test_loss_choice_prefers_market_band_and_requires_distinct_games_in_one_roun
         assert today_combo.loss_choice([dict(single, odds=price)], GRADES) is None
     for changes in ({"market": "핸디캡"}, {"is_market_favorite": False}, {"market_gap": 0}):
         assert today_combo.loss_choice([dict(single, **changes)], GRADES) is None
+
+
+def test_hit_choice_uses_every_market_and_ranks_by_probability(monkeypatch):
+    loader(monkeypatch, feed(odds=[1.25, 3.4], 한경기구매=True))
+    base = next(c for c in today_combo.legs_today(NOW, research=True) if c["is_market_favorite"])
+    draw = dict(base, market="승무패", n_way=3, market_prob=0.75)
+    # 3방향 핸디캡은 손실 최소에서는 빠지지만 적중 우선에서는 비교한다.
+    line = dict(base, market="핸디캡", n_way=3, market_prob=0.85, odds=1.1, game_no="11")
+    assert today_combo.loss_choice([draw, line], GRADES)["picks"][0]["market"] == "승무패"
+    hit = today_combo.hit_choice([draw, line], GRADES)
+    assert hit["legs"] == 1 and hit["picks"][0]["market"] == "핸디캡"
+    assert hit["market_hit_prob"] == 0.85
+    pair = [dict(draw, single_eligible=False),
+            dict(line, single_eligible=False, event_key="다른 경기")]
+    assert today_combo.hit_choice(pair, GRADES)["market_hit_prob"] == round(0.75 * 0.85, 4)
+    assert today_combo.hit_choice([dict(line, is_market_favorite=False)], GRADES) is None
+    assert today_combo.hit_choice([line], {}) is None
+
+
+def test_market_candidates_survive_vote_policy_filter(monkeypatch):
+    from src.fixed_tipster_hybrid import VERSION
+    live = feed(odds=[1.5, 2.3])
+    markets = live["markets"]["105"]
+    markets["11"] = dict(markets["10"], market="핸디캡", label="H -1.5", odds=[1.7, 1.9])
+    markets["12"] = dict(markets["10"], market="언더오버", label="U 9.5", odds=[1.4, 2.6])
+    markets["13"] = dict(markets["10"], market="홀짝", odds=[1.7, 1.9])
+    loader(monkeypatch, live, grades={**GRADES, "odds_bins": GRADES["odds_bins"]})
+    monkeypatch.setattr(today_combo, "load_artifact", lambda *args: None)
+    monkeypatch.setattr(today_combo, "live_snapshot", lambda *args: {})
+
+    def vote(candidates):
+        for c in candidates:
+            c.update(reason="", selection_policy=VERSION,
+                     selection_policy_applied=c["market"] == "승패" and c["sel"] == "홈")
+        return candidates
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW
+
+    monkeypatch.setattr(today_combo, "_enrich_candidates", vote)
+    monkeypatch.setattr(today_combo, "datetime", Clock)
+    payload = today_combo.build()
+    assert {c["market"] for c in payload["candidates"]} == {"승패"}  # 투표 원장은 그대로다.
+    rows = payload["market_candidates"]
+    assert [c["market"] for c in rows] == ["언더오버", "승패", "핸디캡"]
+    assert [c["market_prob"] for c in rows] == sorted((c["market_prob"] for c in rows), reverse=True)
