@@ -214,7 +214,7 @@ def test_page_artifacts_publish_with_the_original_revision(tmp_path):
         ("picks_v2", "picks_slip"): {"generated_at": stamp, "live": [live]},
         ("today_combo", "today_combo_summary"): {
             k: v for k, v in db.get_artifact("today_combo").items()
-            if k not in {"recommendation_history", "per_event_shadow"}},
+            if k not in {"recommendation_history", "per_event_shadow", "choice_history"}},
     }
     for (original, compact), payload in expected.items():
         assert db.get_artifact(compact) == payload

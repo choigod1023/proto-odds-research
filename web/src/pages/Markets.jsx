@@ -599,8 +599,8 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
           selections={selections} onSaveBet={selectOption} />
       </GameInfoModal>}
       <div className="mb-4 grid gap-3 sm:grid-cols-2">
-        <Choice title="적중 우선" note="홀짝을 뺀 전 마켓에서 적중확률이 가장 높은 선택입니다. 배당이 낮아 수익률이 더 좋지는 않습니다" choice={hit} />
-        <Choice title="덜 잃는 선택" note="과거 평균 손실이 가장 작은 선택입니다" choice={loss} />
+        <Choice title="적중 우선" note="홀짝을 뺀 전 마켓에서 적중확률이 가장 높은 선택입니다. 배당이 낮아 수익률이 더 좋지는 않습니다" choice={hit} record={today?.choice_performance?.hit} />
+        <Choice title="덜 잃는 선택" note="과거 평균 손실이 가장 작은 선택입니다" choice={loss} record={today?.choice_performance?.loss} />
       </div>
       <MarketCandidates rows={marketCandidates} />
       {stale && (
@@ -845,7 +845,27 @@ export function MarketCandidates({ rows }) {
   </details>;
 }
 
-export function Choice({ title, note, choice }) {
+const RESULT_TEXT = { hit: "적중", miss: "실패", void: "무효" };
+const signedText = (value) => (value < 0 ? "−" : "+") + Math.abs(value * 100).toFixed(1) + "%";
+
+export function ChoiceRecord({ record }) {
+  if (!record) return null;
+  return <div className="border-t border-rule2 pt-2">
+    <p className="tnum m-0 font-semibold">실제 성적 · {record.settled > 0
+      ? `${record.settled}장 정산 · 적중률 ${record.hit_rate == null ? "없음" : hitText(record.hit_rate)} · 수익률 ${signedText(record.roi)}`
+      : record.recorded > 0 ? `결과 대기 ${record.recorded}장` : "아직 확정된 기록이 없습니다"}</p>
+    <p className="m-0 text-ink3">하루 한 장, 첫 경기 30분 전 선택을 고정해 같은 금액으로 계산합니다{record.settled > 0 && record.pending > 0 ? ` · 결과 대기 ${record.pending}장` : ""}</p>
+    {record.recent?.length > 0 && <details>
+      <summary className="cursor-pointer">최근 기록 보기</summary>
+      <ul className="m-0 list-none p-0">{record.recent.map((ticket) => <li key={ticket.day} className="tnum border-t border-rule2 py-1">
+        <b>{ticket.day} · {RESULT_TEXT[ticket.result] || "결과 대기"}{ticket.result ? ` · ${signedText(ticket.profit)}` : ""}</b>
+        {ticket.picks.map((p, index) => <span key={index} className="block text-ink3">{p.match} · {p.market} {p.market_label} {p.sel} · {odds(p.odds)}배{p.result ? ` · ${RESULT_TEXT[p.result]}` : ""}</span>)}
+      </li>)}</ul>
+    </details>}
+  </div>;
+}
+
+export function Choice({ title, note, choice, record }) {
   return <section className="grid content-start gap-2 rounded border border-rule p-4 text-[13px]" aria-label={title}>
     <h2 className="m-0 text-[16px] font-semibold">{title} · {choice ? choice.legs === 1 ? "한경기구매" : "2폴" : "패스"}</h2>
     <p className="m-0 text-ink3">{note}. 프로토 마진을 넘는 우위를 입증한 모델은 없습니다</p>
@@ -855,6 +875,7 @@ export function Choice({ title, note, choice }) {
       <span className="block text-ink3">{p.historical_source === "market_bins" && p.market + " "}{p.bin}배 구간 과거 평균 {lossText(p.historical_roi)}</span>
     </p>)}
     {choice?.legs === 2 && <p className="tnum m-0">합산 {odds(choice.actual_odds)}배 · 과거 환급률 기준 추정 {lossText(choice.historical_expected_roi)}</p>}
+    <ChoiceRecord record={record} />
   </section>;
 }
 

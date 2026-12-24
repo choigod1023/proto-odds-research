@@ -874,13 +874,19 @@ class RuntimeDatabase(DatasetStore):
                 from per_event_shadow import capture as capture_event_shadow
                 price_payload = json.loads(prices["payload_json"]) if prices else {}
                 settle_history(history, price_payload, datetime.fromisoformat(now))
+                import choice_history
+                choices = choice_history.capture(
+                    payload, previous, price_payload, datetime.fromisoformat(now))
                 payload = {**payload, "recommendation_policy": POLICY,
                     "recommendation_history": attach_official_scores(history, connection),
                     "recommendation_performance": performance(history),
+                    "choice_history": choices,
+                    "choice_performance": choice_history.performance(
+                        choices, datetime.fromisoformat(now)),
                     "per_event_shadow": capture_event_shadow(
                         payload, previous, price_payload, datetime.fromisoformat(now))}
                 summary = {key: value for key, value in payload.items()
-                           if key not in {"recommendation_history", "per_event_shadow"}}
+                           if key not in {"recommendation_history", "per_event_shadow", "choice_history"}}
                 summary_body = json.dumps(summary, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
             if body is None:
                 body = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)

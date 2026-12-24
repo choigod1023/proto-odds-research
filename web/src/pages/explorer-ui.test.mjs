@@ -49,6 +49,14 @@ test("explorer groups by sport and league and renders only the first league with
     const card = renderToStaticMarkup(createElement(Choice, { title: "적중 우선", note: "설명", choice: { ...choice, market_hit_prob: .81 } }));
     assert.match(card, /적중 우선 · 한경기구매/);
     assert.match(card, /시장 기준 적중확률 81\.0%/);
+    const record = { recorded: 3, settled: 2, pending: 1, hit_rate: .5, roi: -.285,
+      recent: [{ day: "2099-09-05", result: "hit", profit: .43, picks: [{ ...pick, match: "홈0 vs 원정0", result: "hit" }] }] };
+    const tracked = renderToStaticMarkup(createElement(Choice, { title: "적중 우선", note: "설명", choice: null, record }));
+    assert.match(tracked, /2장 정산 · 적중률 50\.0% · 수익률 −28\.5%/);
+    assert.match(tracked, /결과 대기 1장/);
+    assert.match(tracked, /2099-09-05 · 적중 · \+43\.0%/);
+    const empty = renderToStaticMarkup(createElement(Choice, { title: "적중 우선", note: "설명", choice: null, record: { recorded: 0, settled: 0, pending: 0, recent: [] } }));
+    assert.match(empty, /아직 확정된 기록이 없습니다/);
     const row = renderToStaticMarkup(createElement(Game, { g: { ...games[0], form_home: { last10: "7승 3패" } }, opts: [], wait: false }));
     assert.match(row, /경기력/);
     assert.match(row, /7승 3패/);
