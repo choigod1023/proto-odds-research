@@ -10,6 +10,15 @@ export default function PregameRecommendation({ recommendation }) {
   </span>;
 }
 
+export function GamePickPerformance({ data }) {
+  if (!data) return null;
+  const percent = (value) => Number.isFinite(value) ? `${(100 * value).toFixed(1)}%` : "미산출";
+  return <section className="my-3 text-[12px] leading-6" aria-label="전 마켓 예측 픽 성적">
+    <b>전 마켓 예측 픽 성적</b>
+    <p className="my-1">{data.settled ? `정산 ${data.settled}경기 · 적중률 ${percent(data.hit_rate)} (${data.hits}/${data.decided}) · 수익률 ${percent(data.roi)}` : "아직 정산된 기록이 없습니다"} · 대기 {data.pending}경기</p>
+  </section>;
+}
+
 export function FeaturedPickPerformance({ data }) {
   if (!data) return null;
   const percent = (value) => Number.isFinite(value) ? `${(100 * value).toFixed(2)}%` : "미산출";

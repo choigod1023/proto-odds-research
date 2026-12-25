@@ -13,7 +13,8 @@ import TodayPicksBoard from "../components/TodayPicksBoard.jsx";
 import MatchDetailHeader from "../components/MatchDetailHeader.jsx";
 import MatchUpdateNotice from "../components/MatchUpdateNotice.jsx";
 import { outcomeDisplayLabel } from "../lib/match-refresh-notice.js";
-import PregameRecommendation, { FeaturedPickPerformance } from "../components/PregameRecommendation.jsx";
+import PregameRecommendation, { FeaturedPickPerformance, GamePickPerformance } from "../components/PregameRecommendation.jsx";
+import { gamePicks, savedGamePick } from "../lib/game-pick.js";
 import { pregameRecommendation } from "../lib/pregame-recommendation.js";
 import GameInfoModal from "../components/GameInfoModal.jsx";
 import PickProbabilities from "../components/PickProbabilities.jsx";
@@ -31,7 +32,7 @@ import { infoTabs, pitcherMetrics, sourceFor, starterFor, teamRecordFor,
 import { performanceAnalysis } from "../lib/performance-analysis.js";
 import { buildDecisionViewModel, resolveDecisionOption } from "../lib/decision-view-model.js";
 import { usesTipsterVote, tipsterPolicyInfo, tipsterVoteSummary, tipsterWithholdLabel, isMarketFallback } from "../lib/fixed-tipster-policy.js";
-import { repriceGameOdds, rowsForGame } from "../lib/live-odds.js";
+import { repriceGameOdds, rowsForGame, unlinkedOfferGames } from "../lib/live-odds.js";
 import { alignTodayRecommendations, buildTodayMemberships,
   todaySelectionForGame } from "../lib/unified-recommendation.js";
 import { usePolledData } from "../lib/poll.js";
@@ -219,6 +220,7 @@ export default function Markets() {
             : results.error
               ? <button type="button" onClick={results.retry}>추천 결과 다시 불러오기</button>
               : <p role="status">추천 결과를 불러오는 중입니다.</p>}
+          <GamePickPerformance data={synchronized.game_pick_performance} />
           <FeaturedPickPerformance data={synchronized.featured_pick_performance} />
           <MarketRecommendationPerformance data={synchronized.market_recommendation_performance} />
         </div>}
@@ -427,6 +429,9 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
     () => deduplicateGameCards([...(data.live || []), ...(data.past || [])]),
     [data]);
   const unlinkedPool = useMemo(() => missingMarketFixtures(data, marketOdds), [data, marketOdds]);
+  const offerGames = useMemo(() => [...(data.live || []),
+    ...(isDataStale(marketOdds?.generated_at) ? [] : unlinkedOfferGames(unlinkedPool, marketOdds))],
+  [data, unlinkedPool, marketOdds]);
   const recommendationClock = useTodayClock(today);
   const clock = Math.max(recommendationClock, dateClock);
   const alignedToday = useMemo(() => alignTodayRecommendations(today, pool), [today, pool]);
@@ -470,19 +475,19 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
   const choicesFresh = !stale && !isDataStale(today?.generated_at)
     && !isDataStale(today?.source_generated_at || today?.generated_at);
   const choiceNow = Math.max(clock, Date.now());
-  const loss = choicesFresh && currentLossChoice(activeToday.loss_choice, data.live, choiceNow);
-  const hit = choicesFresh && currentLossChoice(activeToday.hit_choice, data.live, choiceNow);
+  const loss = choicesFresh && currentLossChoice(activeToday.loss_choice, offerGames, choiceNow);
+  const hit = choicesFresh && currentLossChoice(activeToday.hit_choice, offerGames, choiceNow);
   const choiceCards = CHOICE_CARDS.map((card) => {
     const published = activeToday[`${card.arm}_choice`];
     const choice = card.arm === "hit" ? hit : card.arm === "loss" ? loss
-      : choicesFresh && currentLossChoice(published, data.live, choiceNow);
+      : choicesFresh && currentLossChoice(published, offerGames, choiceNow);
     return { ...card, choice, record: today?.choice_performance?.[card.arm],
       reason: choice ? null : !choicesFresh ? "자료 갱신이 늦어져 선택을 멈췄습니다"
         : published ? "배당이 바뀌었거나 경기가 시작되어 다시 계산하고 있습니다"
         : activeToday.choice_reasons?.[`${card.arm}_choice`] || "조건에 맞는 경기가 없습니다" };
   });
   const offerFor = (pick) => {
-    const game = data.live?.find((row) => matchesLossOffer(row, pick));
+    const game = offerGames.find((row) => matchesLossOffer(row, pick));
     const option = game?.options.find((o) => isPickOption(o, pick));
     return option && !decisionFrozen(game, choiceNow) ? { game, option } : null;
   };
@@ -495,7 +500,7 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
     if (offer) selectOption(offer.game, offer.option);
   };
   const marketCandidates = choicesFresh
-    ? currentMarketCandidates(activeToday.market_candidates, data.live, choiceNow) : [];
+    ? currentMarketCandidates(activeToday.market_candidates, offerGames, choiceNow) : [];
   const inLossChoice = (game) => Boolean(loss && loss.picks.some((pick) => matchesLossOffer(game, pick)));
   const games = useMemo(() => {
     const q = f.q.trim().toLowerCase();
@@ -715,6 +720,7 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
       </details>
 
       <div className="league-list" aria-label="리그별 경기">
+        <p className="league-list-hint">픽은 승패, 핸디캡, 언더오버 가운데 배당 기준 적중확률이 가장 높은 쪽입니다. 농구와 배구는 배당이 너무 낮지 않게 1.4배 이상에서 먼저 고릅니다. 2024~2026년 재현은 적중 63.9%, 수익률 −10.3%로, 승패만 고를 때(56.7%, −12.2%)보다 나았지만 여전히 평균 손실입니다.</p>
         <p className="league-list-hint" role="status">{leagueGroups.length}개 리그 · {filteredGames.length}경기{missingFixtures.length ? ` · 미연결 경기 ${missingFixtures.length}건 별도` : ""} </p>
         {leagueGroups.map((group, index) => {
           const open = openLeague === group.key || (openLeague === null && index === 0);
@@ -839,10 +845,20 @@ function isPickOption(o, pick) {
 const CHOICE_CARDS = [
   { arm: "hit", title: "적중 우선", note: "홀짝을 뺀 전 마켓에서 적중확률이 가장 높은 선택입니다. 배당이 낮아 수익률이 더 좋지는 않습니다" },
   { arm: "loss", title: "덜 잃는 선택", note: "과거 평균 손실이 가장 작은 선택입니다" },
-  { arm: "handicap", title: "핸디캡", note: "핸디캡 1.5배 이상에서 적중확률이 가장 높은 선택입니다. 2024~2026년 단폴 재현은 적중 61.3%, 수익률 −7.3%였습니다" },
-  { arm: "totals", title: "언더오버", note: "언더오버 1.5배 이상에서 적중확률이 가장 높은 선택입니다. 2024~2026년 단폴 재현은 적중 60.0%, 수익률 −9.3%였습니다" },
-  { arm: "challenge", title: "도전 픽", note: "합산 2.5배 이상 2폴 중 적중확률이 가장 높은 조합입니다. 2024~2026년 재현은 적중 34.6%, 수익률 −13.6%로, 세 번 중 두 번은 틀렸습니다" },
 ];
+
+// 대표 픽이 아닌 마켓도 같은 기준으로 고른 선택을 함께 보여 준다.
+function OtherPicks({ picks, isSelected, onSelect }) {
+  if (!picks.length) return null;
+  return <span className="grid gap-1" role="group" aria-label="다른 마켓 픽">
+    <small>다른 마켓 픽</small>
+    {picks.map(({ option, probability }) => <span key={option.offer_id} className="rounded border border-rule2 px-2 py-0.5">
+      <b>{option.market}{option.label ? ` ${option.label}` : ""} · {option.선택}</b> · <span className="tnum">{odds(option.배당)}배</span> · 적중확률 {pct(probability)}
+      {onSelect && <button type="button" className="bet-record-button ml-2" disabled={isSelected(option)} onClick={() => onSelect(option)}
+        aria-label={`${option.market} ${option.선택} 선택 목록에 담기`}>{isSelected(option) ? "✓ 담김" : "담기"}</button>}
+    </span>)}
+  </span>;
+}
 
 function PickButton({ pick, pickState, onSelect }) {
   if (!onSelect) return null;
@@ -924,8 +940,11 @@ export function Choice({ title, note, choice, record, reason, pickState, onSelec
   </section>;
 }
 
-export function Game({ g, opts, wait, grades, lv, stale, generatedAt, year, todayMembership,
+export function Game({ g: source, opts, wait, grades, lv, stale, generatedAt, year, todayMembership,
   todayOption, highlightedToday, onSaveBet, onOpen, selections = [], detailOnly = false, marketPerformance }) {
+  // T-30 이후에는 경기 전에 기록한 전 마켓 픽을 그대로 보여 주고 그 픽으로 채점한다.
+  const savedPick = source._liveStarted || decisionFrozen(source) ? savedGamePick(source) : null;
+  const g = savedPick ? { ...source, prediction_record: savedPick.record } : source;
   // 같은 마켓의 두 선택지가 같은 등급이면 '=' — 어느 쪽을 사도 같아 고를 근거가 없다
   const tie = useMemo(() => {
     const by = {}, t = {};
@@ -953,7 +972,10 @@ export function Game({ g, opts, wait, grades, lv, stale, generatedAt, year, toda
   const votePolicy = usesTipsterVote(g);
   const voteInfo = tipsterPolicyInfo(g);
   const voteWithheld = votePolicy && (voteInfo?.status !== "applied" || g.decision_snapshot?.action === "withhold");
-  const displayedOption = voteWithheld ? null : (locked && saved?.option)
+  const picks = locked || wait || stale || predictionUnavailable || g._liveOddsChanged || lv?.cancelled || lv?.postponed
+    ? [] : gamePicks(g.options, g.sport);
+  const mainPick = picks[0] || savedPick;
+  const displayedOption = mainPick ? mainPick.option : voteWithheld ? null : (locked && saved?.option)
     || (!started ? (votePolicy ? resolveDecisionOption(g) : todayOption || prediction?.option) : null) || null;
   const pick = displayedOption ? {
     o: displayedOption,
@@ -996,7 +1018,7 @@ export function Game({ g, opts, wait, grades, lv, stale, generatedAt, year, toda
         ? "배당 자료 확인 중"
         : "분석 자료 확인 중");
   const openingProbability = saved?.openingProbability ?? null;
-  const currentProbability = decision.probability.final ?? pick?.o?.["시장확률"];
+  const currentProbability = mainPick?.probability ?? decision.probability.final ?? pick?.o?.["시장확률"];
   const hybridApplied = !votePolicy && Boolean(decision.tipster && decision.probability.final != null);
   const voteSummary = tipsterVoteSummary(voteInfo);
   const liveProbability = playing ? saved?.estimate : null;
@@ -1014,26 +1036,27 @@ export function Game({ g, opts, wait, grades, lv, stale, generatedAt, year, toda
   const evidence = stale || g._liveOddsChanged ? { frozen: false, facts: [], summary: "" } : matchEvidence(g, pick?.o);
   const selectedForGame = selections.filter((item) => ["sport", "league", "round", "date", "home", "away"].every((key) => String(item.game[key]) === String(g[key])));
   const selected = pick && selections.some((item) => item.key === selectionKey(g, pick.o));
-  const marketRecommendations = locked ? savedMarketRecommendations(g) : wait || stale || disruption ? [] : currentMarketRecommendations(g, g.options || opts);
+  const marketRecommendations = locked ? savedMarketRecommendations(g).filter(({ item }) => item.offer_id !== savedPick?.option.offer_id) : wait || stale || disruption ? [] : currentMarketRecommendations(g, g.options || opts);
   const recommendation = locked ? pregameRecommendation(g, { frozen: true })
     : !wait && !stale && !disruption ? pregameRecommendation(g) : null;
   const oddsOption = (!locked && recommendation?.option) || pick?.o;
   const oddsGrade = !locked && recommendation ? gradeOf(grades, recommendation.price) : pick?.g;
-  const pass = pick && isPassRecommendation((locked && g.prediction_record) || g.decision_snapshot, started);
+  const pass = pick && !mainPick && isPassRecommendation((locked && g.prediction_record) || g.decision_snapshot, started);
   const pickPrice = Number(pick?.o?.배당);
   const Row = "button";
   const Surface = detailOnly ? "div" : Card;
   return (
     <Surface className={detailOnly ? "match-detail-view" : `match-card is-${phase} result-${outcome.state}`}>
       {detailOnly && <MatchDetailHeader game={g} score={score} phase={phase}
-        probabilityLabel={votePolicy ? "배당 기반 시장확률" : undefined}
-        pass={pass} predictionTitle={votePolicy ? (voteWithheld ? tipsterWithholdLabel(voteInfo) : isMarketFallback(voteInfo) ? "시장 확률 기준 · 픽스터 없음" : "픽스터 투표") : undefined}
+        probabilityLabel={mainPick ? "배당 기준 적중확률" : votePolicy ? "배당 기반 시장확률" : undefined}
+        pass={pass} predictionTitle={mainPick ? "전 마켓 예측 픽" : votePolicy ? (voteWithheld ? tipsterWithholdLabel(voteInfo) : isMarketFallback(voteInfo) ? "시장 확률 기준 · 픽스터 없음" : "픽스터 투표") : undefined}
         status={disruption || (playing ? `LIVE · ${lv?.status_text || "진행 중"}` : gameStatusLabel(g, lv))} option={pick?.o}
-        openingProbability={voteWithheld ? null : locked ? openingProbability : currentProbability}
+        openingProbability={voteWithheld && !mainPick ? null : locked ? openingProbability : currentProbability}
         estimate={liveProbability} message={probabilityMessage} capturedAt={saved?.capturedAt}
         recommended={highlightedToday} outcome={outcome} selected={selectedForGame.length > 0}
         recommendation={recommendation && <PregameRecommendation recommendation={recommendation} />}
-        marketPicks={marketRecommendations.length > 0 ? <MarketRecommendations recommendations={marketRecommendations}
+        marketPicks={picks.length ? <OtherPicks picks={picks.slice(1)} isSelected={(option) => selections.some((item) => item.key === selectionKey(g, option))}
+          onSelect={onSaveBet ? (option) => onSaveBet(g, option) : undefined} /> : marketRecommendations.length > 0 ? <MarketRecommendations recommendations={marketRecommendations}
           selected={(option) => selections.some((item) => item.key === selectionKey(g, option))}
           onSelect={onSaveBet ? (option) => onSaveBet(g, option) : undefined} /> : null}>
         <MatchProgress game={g} live={lv} phase={phase} score={score} />
@@ -1043,7 +1066,7 @@ export function Game({ g, opts, wait, grades, lv, stale, generatedAt, year, toda
       <Row type={detailOnly ? undefined : "button"} className={detailOnly ? "match-detail-summary" : "match-row game-info-trigger"}
         aria-haspopup={detailOnly ? undefined : "dialog"}
         aria-label={detailOnly ? undefined : `${g.home} 대 ${g.away} 경기정보 열기`}
-        onClick={detailOnly ? undefined : () => onOpen?.(g)}>
+        onClick={detailOnly ? undefined : () => onOpen?.(source)}>
         <span className="tnum text-[11.5px] text-ink3">{hhmm(g.date)}</span>
         <span className="min-w-0 text-[13.5px] font-semibold">
           <span>
@@ -1069,24 +1092,24 @@ export function Game({ g, opts, wait, grades, lv, stale, generatedAt, year, toda
         <span className="match-call-inline">
           {highlightedToday && <span className="recommendation-badge">관심 픽 · 수익성 미검증</span>}
           {selectedForGame.length > 0 && <span className="selection-badge">✓ 내 선택 {selectedForGame.map((item) => item.option.선택).join(" · ")}</span>}
-          <small>{phase === "finished" ? "예측 결과" : playing ? "실시간 경기" : pass ? "패스 · 비교용 예측" : "사전 예측 픽"}</small>
+          <small>{phase === "finished" ? "예측 결과" : playing ? "실시간 경기" : mainPick ? "전 마켓 예측 픽" : pass ? "비교용 예측" : "사전 예측 픽"}</small>
           {recommendation && <PregameRecommendation recommendation={recommendation} />}
           {recommendation && !locked && <small>시장별 사전 픽</small>}
           <b>{phase === "finished"
             ? `${outcome.label}${resultHeadline ? ` · ${resultHeadline}` : ""}`
             : pick ? <>
               {pick.o.market}{pick.o.label ? ` ${pick.o.label}` : ""} {pick.o.선택}
-              {recommendation && !locked && Number.isFinite(pickPrice) && pickPrice > 1 && <> · <span className="tnum">{odds(pickPrice)}배</span></>}
+              {(mainPick || (recommendation && !locked)) && Number.isFinite(pickPrice) && pickPrice > 1 && <> · <span className="tnum">{odds(pickPrice)}배</span></>}
+              {mainPick && ` · 적중확률 ${pct(mainPick.probability)}`}
               {todayLabel ? ` · ${todayLabel}` : ""}
             </>
             : marketRecommendations.length > 0 ? "승패 계열 사전 픽 없음" : forecast?.headline || fallbackForecast}</b>
-          {marketRecommendations.length > 0 && <span className="grid gap-1">
+          {picks.length > 0 ? <OtherPicks picks={picks.slice(1)} /> : marketRecommendations.length > 0 && <span className="grid gap-1">
             {locked && <small>보존된 시장별 기록</small>}
             {marketRecommendations.map(({item, result}) => isPassRecommendation(item, locked)
               ? <span key={`${item.selection_id}|${item.offer_id}`} className="rounded border border-rule2 px-2 py-0.5 text-ink3">
-                <b>{item.market} {item.label} · 패스</b>
-                <small className="block">참고 {item.selection} · <span className="tnum">{odds(item.odds)}배</span></small>
-                <small className="block">{PASS_TEXT}</small>
+                <b>{item.market} {item.label} · {item.selection}</b> · <span className="tnum">{odds(item.odds)}배</span>
+                <small className="block">참고 기록{locked ? ` · ${resultLabel(result, {compact: true})}` : ""}</small>
               </span>
               : <span key={`${item.selection_id}|${item.offer_id}`} className="rounded border border-rule2 px-2 py-0.5">
               <b>{item.market} {item.label} · {item.selection}</b> · <span className="tnum">{odds(item.odds)}배</span>
@@ -1108,6 +1131,9 @@ export function Game({ g, opts, wait, grades, lv, stale, generatedAt, year, toda
               </span>
             : liveClosed ? <OddsChip label="판정" value="마감" />
             : wait ? <OddsChip label="배당" value={stale ? "갱신 지연" : waitText === "상태 확인 불가" ? "확인 불가" : "확인 중"} />
+            : mainPick ? <OddsChip label={`추천 · ${mainPick.option.market}${mainPick.option.label ? ` ${mainPick.option.label}` : ""}`}
+                value={<>{mainPick.option.선택} {odds(mainPick.option.배당)}배<small className="block text-center font-normal">적중 {pct(mainPick.probability)}</small></>}
+                grade={oddsGrade ? gcls(oddsGrade.grade) : "U"} highlighted title="이 경기의 추천 픽 · 전 마켓 비교 기준" />
             : oddsOption ? <OddsChip
                   label={!locked && recommendation && oddsOption.label ? `${oddsOption.선택} · ${oddsOption.label}` : oddsOption.선택}
                   value={odds(oddsOption.배당)}
@@ -1117,8 +1143,8 @@ export function Game({ g, opts, wait, grades, lv, stale, generatedAt, year, toda
               : <OddsChip label="판정" value={pendingLabel} />}
         </span>
         {!detailOnly && highlightedToday && evidence.summary && <span className="match-reason-preview"><b>경기력 근거</b> {evidence.summary}</span>}
-        {votePolicy && !stale && !g._liveOddsChanged && <span className="pregame-probability">{voteSummary.text}{voteWithheld ? ` · ${tipsterWithholdLabel(voteInfo)}` : voteSummary.share !== null ? ` · 투표 ${(voteSummary.share * 100).toFixed(1)}% (지지율 · 예상 적중률 아님)` : ""}</span>}
-        {!detailOnly && phase === "upcoming" && !recommendation && pick && !stale && !g._liveOddsChanged && <span className="pregame-probability">{votePolicy ? "배당 기반 시장확률" : locked ? "경기 전 확률" : hybridApplied ? "혼합 모델 확률" : "배당 기준 확률"} {locked ? (Number.isFinite(openingProbability) ? pct(openingProbability) : "기록 없음") : pct(currentProbability)} · {locked ? "경기 전 예상" : hybridApplied ? "시장 90% + 픽스터 10% · 수익성 미검증" : "현재 배당 기준"}</span>}
+        {votePolicy && !mainPick && !stale && !g._liveOddsChanged && <span className="pregame-probability">{voteSummary.text}{voteWithheld ? ` · ${tipsterWithholdLabel(voteInfo)}` : voteSummary.share !== null ? ` · 투표 ${(voteSummary.share * 100).toFixed(1)}% (지지율 · 예상 적중률 아님)` : ""}</span>}
+        {!detailOnly && phase === "upcoming" && !recommendation && !mainPick && pick && !stale && !g._liveOddsChanged && <span className="pregame-probability">{votePolicy ? "배당 기반 시장확률" : locked ? "경기 전 확률" : hybridApplied ? "혼합 모델 확률" : "배당 기준 확률"} {locked ? (Number.isFinite(openingProbability) ? pct(openingProbability) : "기록 없음") : pct(currentProbability)} · {locked ? "경기 전 예상" : hybridApplied ? "시장 90% + 픽스터 10% · 수익성 미검증" : "현재 배당 기준"}</span>}
         {!detailOnly && !highlightedToday && evidence.summary && <span className="match-evidence-preview"><span>경기력</span> {evidence.summary}<span className="detail-link">상세 근거 ›</span></span>}
       </Row>
       </>}

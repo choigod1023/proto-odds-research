@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 
 from recommendation_policy import recorded_recommendation_fields
 from featured_pick import VERSION as FEATURED_VERSION, choose_for_ledger as choose_featured
+from game_pick import VERSION as GAME_PICK_VERSION, choose as choose_game_pick
 from prediction_ledger import AppendResult, PredictionLedger, PredictionLedgerError
 from operating_model_capture import capture as capture_model_comparison
 from score_scenarios import ScoreForecastError, forecast_from_lambdas
@@ -216,10 +217,14 @@ def _recorded_payload(game, snapshot, existing):
     # An identical legacy snapshot ID cannot acquire new content retroactively.
     if existing is not None and existing["snapshot_id"] == snapshot.get("decision_id"):
         featured = (existing.get("predictions") or {}).get("featured_pick")
+        game_pick = (existing.get("predictions") or {}).get("game_pick")
     else:
         featured = choose_featured(game, snapshot)
+        game_pick = choose_game_pick(game)
     if featured:
         payload["featured_pick"] = _safe_json(featured)
+    if game_pick:
+        payload["game_pick"] = _safe_json(game_pick)
     return payload
 
 
@@ -569,11 +574,17 @@ class PredictionRuntime:
         return results
 
     def featured_records(self, *, events=None) -> dict[str, dict[str, Any]]:
+        return self._pick_records("featured_pick", FEATURED_VERSION, events)
+
+    def game_pick_records(self, *, events=None) -> dict[str, dict[str, Any]]:
+        return self._pick_records("game_pick", GAME_PICK_VERSION, events)
+
+    def _pick_records(self, field, version, events):
         settlements = self._cached_settlements()
         result = {}
         for event, prediction in self._latest_for_events(events):
-            pick = (prediction.get("predictions") or {}).get("featured_pick") or {}
-            if pick.get("version") != FEATURED_VERSION:
+            pick = (prediction.get("predictions") or {}).get(field) or {}
+            if pick.get("version") != version:
                 continue
             kickoff = datetime.fromisoformat(prediction["kickoff"])
             cutoff = kickoff - timedelta(minutes=30)
@@ -581,7 +592,7 @@ class PredictionRuntime:
                    for field in ("as_of", "captured_at", "market_observed_at")):
                 continue
             settlement = settlements.get(prediction["snapshot_id"]) or {}
-            grade = (settlement.get("outcome") or {}).get("featured_pick_result")
+            grade = (settlement.get("outcome") or {}).get(field + "_result")
             result[event] = dict(pick=pick, result=grade, prediction_snapshot_id=prediction["snapshot_id"],
                                  captured_at=prediction["captured_at"], kickoff=prediction["kickoff"],
                                  settled_at=settlement.get("settled_at"))
