@@ -189,3 +189,60 @@ def test_market_candidates_survive_vote_policy_filter(monkeypatch):
     rows = payload["market_candidates"]
     assert [c["market"] for c in rows] == ["언더오버", "승패", "핸디캡"]
     assert [c["market_prob"] for c in rows] == sorted((c["market_prob"] for c in rows), reverse=True)
+
+
+def _offer(no, market, odds, prob, **changes):
+    return {"event_key": f"e{no}", "round": 1, "game_no": str(no), "market": market, "odds": odds,
+            "n_way": 2, "market_prob": prob, "market_gap": 0.1, "is_market_favorite": True,
+            "single_eligible": False, **changes}
+
+
+def test_each_market_and_challenge_is_selected_despite_low_priced_winners():
+    winners = [_offer(no, "승패", 1.2, 0.8, single_eligible=True) for no in (1, 2)]
+    lines = [_offer(1, "핸디캡", 1.7, 0.55, single_eligible=True), _offer(2, "핸디캡", 1.4, 0.65, single_eligible=True),
+             _offer(1, "언더오버", 1.75, 0.53), _offer(2, "언더오버", 1.8, 0.51)]
+    offers = winners + lines
+    assert today_combo.hit_choice(offers, GRADES)["picks"][0]["market"] == "승패"
+    handicap = today_combo.market_choice(offers, GRADES, "핸디캡")
+    assert (handicap["legs"], handicap["picks"][0]["odds"]) == (1, 1.7)
+    totals = today_combo.market_choice(offers, GRADES, "언더오버")
+    assert totals["legs"] == 2 and {p["market"] for p in totals["picks"]} == {"언더오버"}
+    assert today_combo.market_choice([dict(lines[2])], GRADES, "언더오버") is None
+
+
+def test_challenge_matches_exhaustive_search_and_never_pairs_one_game():
+    import itertools, random
+    rng = random.Random(7)
+    for _ in range(60):
+        offers = []
+        for no in range(rng.randint(1, 14)):
+            odds = round(rng.uniform(1.05, 3.2), 2)
+            offers.append(_offer(no % 6, rng.choice(["승패", "핸디캡", "언더오버"]), odds, round(0.9 / odds, 4),
+                                 round=rng.choice([1, 2]), game_no=str(no)))
+        valid = [a["market_prob"] * b["market_prob"] for a, b in itertools.combinations(today_combo._with_history(offers, GRADES), 2)
+                 if a["round"] == b["round"] and a["event_key"] != b["event_key"]
+                 and 2.5 <= a["odds"] * b["odds"] < 5]
+        choice = today_combo.challenge_choice(offers, GRADES)
+        assert (choice is None) == (not valid)
+        if choice:
+            assert choice["market_hit_prob"] == round(max(valid), 4)
+            assert len({p["event_key"] for p in choice["picks"]}) == 2
+
+
+def test_empty_choices_explain_why():
+    def reasons(offers):
+        choices = {"handicap_choice": today_combo.market_choice(offers, GRADES, "핸디캡"),
+                   "totals_choice": today_combo.market_choice(offers, GRADES, "언더오버"),
+                   "challenge_choice": today_combo.challenge_choice(offers, GRADES)}
+        return today_combo.choice_reasons(offers, GRADES, choices)
+    empty = reasons([])
+    assert set(empty) == {"handicap_choice", "totals_choice", "challenge_choice"}
+    assert "없습니다" in empty["handicap_choice"]
+    low = reasons([_offer(1, "핸디캡", 1.4, 0.65), _offer(1, "언더오버", 1.8, 0.5, market_gap=0)])
+    assert "1.5배 미만" in low["handicap_choice"]
+    assert "확률이 같거나" in low["totals_choice"]
+    assert "2.5배 이상" in low["challenge_choice"]
+    lone = reasons([_offer(1, "핸디캡", 1.7, 0.55)])
+    assert "짝도 없습니다" in lone["handicap_choice"]
+    full = reasons([_offer(no, market, 1.75, 0.53) for no in (1, 2) for market in ("핸디캡", "언더오버")])
+    assert full == {}

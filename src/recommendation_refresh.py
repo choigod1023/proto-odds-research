@@ -13,10 +13,12 @@ SRC = Path(__file__).resolve().parent
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 import today_combo
+from choice_history import ARMS
 from runtime_db import RuntimeDatabase, database_enabled
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "data" / "today_combo.json"
+CHOICES = tuple(ARMS.values())
 LEDGER = ROOT / "data" / "raw" / "recommendation_revisions.jsonl"
 
 
@@ -35,10 +37,8 @@ def recommendation_signature(payload: dict) -> dict:
     recommendation = payload.get("recommendation") or {}
     return {"action": recommendation.get("action"),
             "recommended_target": recommendation.get("recommended_target"),
-            "loss_choice": [_selection_key(row) for row in
-                            (payload.get("loss_choice") or {}).get("picks") or []],
-            "hit_choice": [_selection_key(row) for row in
-                           (payload.get("hit_choice") or {}).get("picks") or []],
+            **{field: [_selection_key(row) for row in (payload.get(field) or {}).get("picks") or []]
+               for field in CHOICES},
             "solo": _selection_key(payload["solo"]) if payload.get("solo") else None,
             "plans": plans}
 
@@ -50,7 +50,7 @@ def _reason(previous: dict | None, current: dict) -> str:
     new = recommendation_signature(current)
     if old["action"] != new["action"]:
         return "recommendation_status_changed"
-    if any(old[key] != new[key] for key in ("plans", "solo", "loss_choice", "hit_choice")):
+    if any(old[key] != new[key] for key in ("plans", "solo", *CHOICES)):
         return "live_market_pick_changed"
     return "prices_recalculated"
 

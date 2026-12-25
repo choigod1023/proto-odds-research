@@ -18,7 +18,7 @@ test("multi-sport comparison keeps line identities and never invents a profitabl
       const g={sport,market_candidates:{version:"tipster-market-candidates-v1",candidate_only:true,affects_selection:false,affects_probability:false,offers:[candidate]}};
       const offers=comparisonOffers(g,opts);
       assert.equal(offers.length,3);assert.equal(offers[1].candidate.selection,"오버");
-      assert.equal(offers[1].selections[0].actionable,false);
+      assert.ok(offers.every((o)=>o.selections.every((s)=>s.actionable&&!s.confirmed)));
       assert.equal(offers[1].selections[0].original,totals[0]);
       const rendered=renderToStaticMarkup(createElement(Comparison,{game:g,options:opts}));
       assert.match(rendered,/언더오버 비교/);assert.match(rendered,/핸디캡 H -1\.5/);
@@ -32,11 +32,11 @@ test("multi-sport comparison keeps line identities and never invents a profitabl
     assert.deepEqual(comparisonOffers({},totals.slice(0,1)),[]);
     const quoted=totals.map((o,i)=>({...o,selection_id:`sel${i}`,offer_id:`off${i}`,period:"full",settlement_scope:"regulation"}));
     const recorded={prediction_status:"recorded_pregame",prediction_revision_id:"revision",prediction_record:{prediction_snapshot_id:"revision",selection_id:"sel0",offer_id:"off0",market:"언더오버",label:"U 2.5",selection:"언더",odds:1.8,captured_at:"2026-11-03T06:00:00Z"}};
-    assert.equal(comparisonOffers(recorded,quoted)[0].selections[0].actionable,false);
+    assert.equal(comparisonOffers(recorded,quoted)[0].selections[0].confirmed,false);
     const verified=quoted.map(o=>({...o,price_receipt_verified:true}));
-    assert.equal(comparisonOffers(recorded,verified)[0].selections[0].actionable,true);
-    assert.equal(comparisonOffers(recorded,verified)[0].selections[1].actionable,false);
-    assert.equal(comparisonOffers(recorded,verified.map(o=>({...o,settlement_scope:null})))[0].selections[0].actionable,false);
+    assert.equal(comparisonOffers(recorded,verified)[0].selections[0].confirmed,true);
+    assert.equal(comparisonOffers(recorded,verified)[0].selections[1].confirmed,false);
+    assert.equal(comparisonOffers(recorded,verified.map(o=>({...o,settlement_scope:null})))[0].selections[0].confirmed,false);
     const empty=renderToStaticMarkup(createElement(Comparison,{game:{},options:[]}));
     assert.match(empty,/비교할 완전한 상품 자료가 없습니다/);
     const unavailable=renderToStaticMarkup(createElement(Comparison,{game:{market_candidates:{status:"tipster_input_unavailable"}},options:totals}));

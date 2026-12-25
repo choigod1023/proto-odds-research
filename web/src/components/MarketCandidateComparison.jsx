@@ -21,8 +21,10 @@ export function comparisonOffers(game, options = []) {
           && o.market === offer.market && (o.label || "") === offer.label && o["선택"] === selection.name);
         const p = original?.["시장확률"];
         return { ...selection, original,
-          actionable: original?.price_receipt_verified === true && selection.provenance.kind === "ledger_pick" && ["full", "full_game"].includes(offer.period)
-            && Boolean(offer.settlementScope),
+          // 내 선택 목록은 추천이 아니다. 실제 구매 배당은 저장할 때 사용자가 확인한다.
+          actionable: Boolean(original),
+          confirmed: original?.price_receipt_verified === true && selection.provenance.kind === "ledger_pick"
+            && ["full", "full_game"].includes(offer.period) && Boolean(offer.settlementScope),
           marketProbability: typeof p === "number" && Number.isFinite(p) && p > 0 && p < 1 ? p : null };
       }),
     }));
@@ -80,7 +82,7 @@ export default function MarketCandidateComparison({ game, options = [], blocked 
     {chosenOption && <div className="mt-2 text-[12px]" role="status">
       내 비교 선택: {chosenOption.original.market} {chosenOption.original.label} · {chosenOption.name} · {chosenOption.odds.toFixed(2)}
       {onSelect && <button type="button" className="bet-record-button ml-2" disabled={blocked || !chosenOption.actionable} onClick={() => onSelect(chosenOption.original)}>내 선택 목록에 담기</button>}
-      {!chosenOption.actionable && <p className="text-[11px] text-ink3">가격 수신 기록과 정산 범위 확인 전에는 비교만 가능합니다.</p>}
+      {!chosenOption.confirmed && <p className="text-[11px] text-ink3">가격 수신 기록이나 정산 범위가 확인되지 않은 상품입니다. 저장할 때 실제 구매 배당을 확인하세요.</p>}
       {blocked && <p className="text-[11px] text-ink3">종료·시작 임박 또는 자료 갱신 상태에서는 새 사전 선택을 담지 않습니다.</p>}
     </div>}
   </section>;

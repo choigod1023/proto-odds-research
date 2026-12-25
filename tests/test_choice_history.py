@@ -91,3 +91,16 @@ def test_database_keeps_history_and_publishes_only_performance(tmp_path):
 def test_same_ticket_days_are_counted():
     h = capture(payload(NOW, [pick(1), pick(2)], [pick(2), pick(1)]), {}, {}, NOW)
     assert performance(h, NOW.replace(hour=13))["same_days"] == 1
+
+
+def test_new_arms_are_recorded_without_touching_saved_tickets():
+    old = capture(payload(NOW, [pick(1)], [pick(1)]), {}, {}, NOW)
+    saved = {arm: old[arm] for arm in ("hit", "loss")}
+    later = NOW.replace(hour=11, minute=45)
+    extra = {field: {"picks": [pick(5, 19, market=market)], "legs": 1, "market_hit_prob": .5}
+             for field, market in (("handicap_choice", "핸디캡"), ("totals_choice", "언더오버"))}
+    h = capture({**payload(later), **extra}, {"choice_history": saved}, {}, later)
+    assert {arm: h[arm] for arm in saved} == saved
+    assert h["handicap"]["2026-12-24"]["picks"][0]["market"] == "핸디캡"
+    assert performance(h, NOW.replace(hour=19))["totals"]["pending"] == 1
+    assert performance(h, NOW.replace(hour=19))["challenge"]["recorded"] == 0
