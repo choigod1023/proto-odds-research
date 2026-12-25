@@ -6,6 +6,7 @@ invented probabilities. Editorial publishers count as ONE voter, not people.
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 import hashlib
+import importlib
 import json
 import re
 import time
@@ -456,13 +457,13 @@ def main():
         db = RuntimeDatabase()
         summary = collect(db, session)
         previews_ok = False
-        try:
-            import newspim_previews
-            previews = newspim_previews.collect(db, session, read_fixtures(db))
-            previews_ok = not previews["errors"]
-            print(json.dumps({"newspim_previews": previews}, ensure_ascii=False), flush=True)
-        except Exception as exc:  # Reference-only source: never fail the electorate's intake.
-            print(f"newspim_previews failed: {type(exc).__name__}", flush=True)
+        for name in ("newspim_previews", "futurepick_previews"):
+            try:
+                previews = importlib.import_module(name).collect(db, session, read_fixtures(db))
+                previews_ok = previews_ok or not previews["errors"]
+                print(json.dumps({name: previews}, ensure_ascii=False), flush=True)
+            except Exception as exc:  # Reference-only source: never fail the electorate's intake.
+                print(f"{name} failed: {type(exc).__name__}", flush=True)
     print(json.dumps(summary, ensure_ascii=False), flush=True)
     # A stalled tipster site must not block publishing what the other source found.
     return 1 if summary["errors"] and not summary["parsed"] and not previews_ok else 0
