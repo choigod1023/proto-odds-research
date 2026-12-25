@@ -400,8 +400,8 @@ function expectedFlowSentence(game, prediction) {
   }
   const side = prediction?.side;
   if (!side) return prediction?.modelAvailable
-    ? "패스 · 모델 기준을 통과한 선택이 없다."
-    : "패스 · 모델 확률이 없다.";
+    ? "자동 추천 아님 · 모델 기준을 통과한 선택이 없다."
+    : "자동 추천 아님 · 모델 확률이 없다.";
   const isHome = side === game?.home;
   const ownForm = isHome ? game?.form_home : game?.form_away;
   const ownRecord = isHome ? ownForm?.home : ownForm?.away;

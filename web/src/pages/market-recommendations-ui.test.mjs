@@ -11,8 +11,8 @@ test('the pregame pick area includes winner, handicap and total in the card and 
  try {
   const {Game}=await server.ssrLoadModule('/src/pages/Markets.jsx');
   const options=[
-    ...['언더','오버'].map((name,i)=>({게임번호:'2',market:'언더오버',label:'U 2.5',line:2.5,n_way:2,선택:name,배당:i?1.9:1.8,selection_id:`s${i}`,offer_id:`o${i}`,period:'full_game',settlement_scope:'regulation'})),
-    ...['핸디홈','핸디원정'].map((name,i)=>({게임번호:'3',market:'핸디캡',label:'H -1.5',line:-1.5,n_way:2,선택:name,배당:i?1.9:1.8,selection_id:`h${i}`,offer_id:`ho${i}`,period:'full_game',settlement_scope:'regulation'})),
+    ...['언더','오버'].map((name,i)=>({게임번호:'2',market:'언더오버',label:'U 2.5',line:2.5,n_way:2,선택:name,배당:i?1.9:1.8,selection_id:`s${i}`,offer_id:`o${i}`,period:'full_game',settlement_scope:'regulation:total_half'})),
+    ...['핸디홈','핸디원정'].map((name,i)=>({게임번호:'3',market:'핸디캡',label:'H -1.5',line:-1.5,n_way:2,선택:name,배당:i?1.9:1.8,selection_id:`h${i}`,offer_id:`ho${i}`,period:'full_game',settlement_scope:'regulation:handicap_half'})),
   ];
   const winnerOptions=['홈','원정'].map((name,i)=>({게임번호:'1',market:'승패',n_way:2,선택:name,배당:i?1.7:2.1,시장확률:i?.55:.45,selection_id:`w${i}`,offer_id:`wo${i}`}));
   const item={selection_id:'s1',offer_id:'o1',market:'언더오버',label:'U 2.5',line:2.5,selection:'오버',odds:1.9,game_no:'2',settlement_rule:'regulation',model:'market-baseline-v1',automatic_recommendation:true};
@@ -28,13 +28,17 @@ test('the pregame pick area includes winner, handicap and total in the card and 
     const pickArea = detailOnly
       ? html.split('aria-label="경기 예측"')[1].split('class="match-detail"')[0]
       : html.split('class="match-call-inline"')[1].split('<span class="flex flex-wrap items-start gap-1.5">')[0];
-    assert.match(pickArea,/언더오버 U 2\.5 · 패스/);
-    assert.match(pickArea,/핸디캡 H -1\.5 · 패스/);
-    assert.match(pickArea,/프로토 마진을 넘는 우위 미확인/);
+    // 대표 픽은 전 마켓에서 고르고, 나머지 마켓의 픽도 패스 없이 보여 준다.
+    const text=pickArea.replace(/<[^>]*>/g,'');
+    assert.match(text,/전 마켓 예측 픽/);
+    assert.match(text,/승패\s+·?\s*원정/);
+    assert.match(text,/언더오버 U 2\.5 · 언더 · 1\.80배 · 적중확률 51\.4%/);
+    assert.match(text,/핸디캡 H -1\.5 · 핸디홈 · 1\.80배/);
+    assert.doesNotMatch(text,/패스/);
     assert.doesNotMatch(html,/경기 추천 1픽|경기별 1픽 기록|이 추천을 선택 목록에 담기/);
     if(detailOnly) {
-      assert.match(pickArea,/시장 배당 기준 · 오버 · 1\.90배/);
-      assert.ok(html.indexOf('핸디캡 · 언더오버 사전 픽') < html.indexOf('모델별 픽 비교'));
+      assert.equal((pickArea.match(/>담기<\/button>/g)||[]).length,2);
+      assert.match(html,/모델별 픽 비교/);
     } else {
       assert.doesNotMatch(html,/모델별 픽 비교/);
       assert.doesNotMatch(html,/title="경기 추천 1픽/);
@@ -44,7 +48,8 @@ test('the pregame pick area includes winner, handicap and total in the card and 
   assert.doesNotMatch(fallback,/경기 추천 1픽/);
   assert.match(fallback,/title="승패 · 홈 배당"[^>]*>.*?홈<\/span><span[^>]*>2\.10<\/span>/);
   const marketOnly=renderToStaticMarkup(createElement(Game,{...props,g:{...g,options},opts:options,todayOption:null,detailOnly:true}));
-  assert.match(marketOnly,/승패 계열 사전 픽 없음.*언더오버 U 2\.5 · 패스/);
+  assert.match(marketOnly,/전 마켓 예측 픽/);
+  assert.doesNotMatch(marketOnly,/승패 계열 사전 픽 없음|패스/);
   const fixture=Object.fromEntries(['sport','league','home','away','year','round','date'].map(k=>[k,g[k]]));
   const record={prediction_snapshot_id:'snapshot',fixture,kickoff:'2099-09-06T09:00:00Z',captured_at:'2099-09-06T07:00:00Z',
     market_recommendations:{version:'multi-market-recommendations-v1',generated_at:'2099-09-06T06:59:00Z',items:[item]},
@@ -62,6 +67,11 @@ test('the pregame pick area includes winner, handicap and total in the card and 
     assert.doesNotMatch(html,/이 추천을 선택 목록에 담기/);
     assert.match(html,/과거 1픽 · 사전 보존 · 적중.*핸디캡 H -1\.5 · 핸디홈/);
   }
+  const gamePick={prediction_snapshot_id:'snapshot',kickoff:'2099-09-06T09:00:00Z',captured_at:'2099-09-06T07:00:00Z',result:{result:'miss'},
+    pick:{version:'all-market-pick-v1',market:'핸디캡',label:'H -1.5',line:-1.5,selection:'핸디홈',selection_id:'h0',offer_id:'ho0',odds:1.8,game_no:'3',probability:.514}};
+  const graded=renderToStaticMarkup(createElement(Game,{...props,g:{...g,status:'정산',score:[1,0],game_pick_record:gamePick}})).replace(/<[^>]*>/g,'');
+  assert.match(graded,/적중실패 · 핸디캡 H -1\.5 핸디홈/);
+  assert.match(graded,/당시 배당 1\.80배/);
   const passed = {...record, market_recommendations: {...record.market_recommendations,
     items:[{...item, recommendation_status:'pass', automatic_recommendation:false}]}};
   const passHtml = renderToStaticMarkup(createElement(Game,{...props,detailOnly:true,g:{...g,market_prediction_record:passed,

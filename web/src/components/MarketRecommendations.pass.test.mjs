@@ -6,12 +6,12 @@ import {createServer} from 'vite';
 import {fileURLToPath} from 'node:url';
 
 // 2026-12-16: odds-only market-baseline items are passes, never picks.
-test('a pass item renders as 패스 without a recommended side or select button', async () => {
+test('an unapproved item is shown as the game pick without a pass label or a recommendation button', async () => {
   const now = Date.now; Date.now = () => Date.parse('2099-09-06T00:00:00Z');
   const server = await createServer({configFile:false,root:fileURLToPath(new URL('../../',import.meta.url)),esbuild:{jsx:'automatic'},optimizeDeps:{noDiscovery:true,include:[]},server:{middlewareMode:true,watch:null,hmr:false},appType:'custom'});
   try {
     const {Game} = await server.ssrLoadModule('/src/pages/Markets.jsx');
-    const options = ['언더','오버'].map((name,i)=>({게임번호:'2',market:'언더오버',label:'U 2.5',line:2.5,n_way:2,선택:name,배당:i?1.9:1.8,selection_id:`s${i}`,offer_id:`o${i}`,period:'full_game',settlement_scope:'regulation'}));
+    const options = ['언더','오버'].map((name,i)=>({게임번호:'2',market:'언더오버',label:'U 2.5',line:2.5,n_way:2,선택:name,배당:i?1.9:1.8,selection_id:`s${i}`,offer_id:`o${i}`,period:'full_game',settlement_scope:'full_including_extra:total_half'}));
     const pass = {selection_id:'s0',offer_id:'o0',market:'언더오버',label:'U 2.5',line:2.5,selection:'언더',odds:1.8,game_no:'2',
       settlement_rule:'total_half',model:'market-baseline-v1',automatic_recommendation:false,candidate_only:true,
       recommendation_status:'pass',pass_reason:'market_baseline_no_validated_edge'};
@@ -19,9 +19,9 @@ test('a pass item renders as 패스 without a recommended side or select button'
       options,market_recommendations:{version:'multi-market-recommendations-v1',items:[pass]}};
     for (const detailOnly of [false, true]) {
       const html = renderToStaticMarkup(createElement(Game,{g,opts:options,wait:false,onSaveBet:()=>{},detailOnly}));
-      assert.match(html, /언더오버 U 2\.5 · 패스/);
-      assert.match(html, /프로토 마진을 넘는 우위 미확인/);
-      assert.doesNotMatch(html, /언더오버 U 2\.5 · 언더/);
+      assert.match(html, /전 마켓 예측 픽/);
+      assert.match(html.replace(/<[^>]*>/g, ''), /언더오버 U 2\.5 ·? ?언더/);
+      assert.doesNotMatch(html, /패스/);
       assert.doesNotMatch(html, /이 추천을 선택 목록에 담기/);
     }
   } finally { Date.now = now; await server.close(); }

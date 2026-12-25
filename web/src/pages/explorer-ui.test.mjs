@@ -29,7 +29,7 @@ test("explorer groups by sport and league and renders only the first league with
     assert.doesNotMatch(html, /추천만 보기/);
     assert.match(html, /덜 잃는 선택 · 패스/);
     assert.match(html, /적중 우선 · 패스/);
-    for (const title of ["핸디캡", "언더오버", "도전 픽"]) assert.ok(html.includes(`${title} · 패스`), title);
+    assert.doesNotMatch(html, /도전 픽/);
     const pick = { ...games[0], game_no: 7, market: "승패", sel: "홈", odds: 1.2,
       single_eligible: true, historical_roi: -.065, kickoff_at: "2099-09-06T09:00:00Z" };
     const choice = { picks: [pick], legs: 1, actual_odds: 1.2, historical_expected_roi: -.065 };
@@ -60,9 +60,9 @@ test("explorer groups by sport and league and renders only the first league with
     const live = [{ ...fixture, event_key: "x" }];
     const fresh = new Date(Date.now()).toISOString();
     const page = renderToStaticMarkup(createElement(GameList, { data: { live, past: [], year: 2099, generated_at: fresh },
-      today: { year: 2099, generated_at: fresh, source_generated_at: fresh, handicap_choice: choice,
-        choice_reasons: { challenge_choice: "서버가 보낸 이유" } } }));
-    assert.match(page, /핸디캡 · 한경기구매/);
+      today: { year: 2099, generated_at: fresh, source_generated_at: fresh, loss_choice: choice,
+        choice_reasons: { hit_choice: "서버가 보낸 이유" } } }));
+    assert.match(page, /덜 잃는 선택 · 한경기구매/);
     assert.match(page, /서버가 보낸 이유/);
     // 같은 경기가 두 회차에 발매되면 목록에 없는 회차의 선택도 보여 주고 담을 수 있어야 한다.
     const stampNow = new Date(Date.now()).toISOString();
@@ -76,13 +76,13 @@ test("explorer groups by sport and league and renders only the first league with
       marketOdds: { generated_at: stampNow, markets: { 1: { "0162": { ...source, game_no: "0162", market: "승패", odds: [2.3, 1.43], result },
         "0163": { ...source, game_no: "0163", market: "핸디캡", label: "H +1.5", odds: [price, 1.99], result } } } },
       today: { year: 2099, generated_at: stampNow, source_generated_at: stampNow, market_candidates: [overlap],
-        handicap_choice: { legs: 1, picks: [overlap], actual_odds: 1.61, historical_expected_roi: -.12 } } }));
+        loss_choice: { legs: 1, picks: [overlap], actual_odds: 1.61, historical_expected_roi: -.12 } } }));
     const shown = renderOverlap("경기전");
-    assert.match(shown, /핸디캡 · 한경기구매/);
+    assert.match(shown, /덜 잃는 선택 · 한경기구매/);
     assert.match(shown, /전 마켓 후보 1개 · 핸디캡 1/);
     assert.match(shown, /<button(?![^>]*disabled)[^>]*>담기<\/button>/);
     for (const hidden of [renderOverlap("취소"), renderOverlap("경기전", 1.7), renderOverlap("경기전", 1.61, { ...listed, _liveStarted: true }),
-      renderOverlap("경기전", 1.61, { ...listed, away: "다른 팀" })]) assert.match(hidden, /핸디캡 · 패스/);
+      renderOverlap("경기전", 1.61, { ...listed, away: "다른 팀" })]) assert.match(hidden, /덜 잃는 선택 · 패스/);
     const record = { recorded: 3, settled: 2, pending: 1, hit_rate: .5, roi: -.285,
       recent: [{ day: "2099-09-05", result: "hit", profit: .43, picks: [{ ...pick, match: "홈0 vs 원정0", result: "hit" }] }] };
     const tracked = renderToStaticMarkup(createElement(Choice, { title: "적중 우선", note: "설명", choice: null, record }));
