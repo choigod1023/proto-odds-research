@@ -15,6 +15,8 @@ import MatchUpdateNotice from "../components/MatchUpdateNotice.jsx";
 import { outcomeDisplayLabel } from "../lib/match-refresh-notice.js";
 import PregameRecommendation, { FeaturedPickPerformance, GamePickPerformance } from "../components/PregameRecommendation.jsx";
 import { gamePicks, savedGamePick } from "../lib/game-pick.js";
+import PairPicks from "../components/PairPicks.jsx";
+import { pairPicks } from "../lib/pair-picks.js";
 import { pregameRecommendation } from "../lib/pregame-recommendation.js";
 import GameInfoModal from "../components/GameInfoModal.jsx";
 import PickProbabilities from "../components/PickProbabilities.jsx";
@@ -501,6 +503,8 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
   };
   const marketCandidates = choicesFresh
     ? currentMarketCandidates(activeToday.market_candidates, offerGames, choiceNow) : [];
+  const pairGroups = stale || isDataStale(marketOdds?.generated_at) ? null
+    : pairPicks(pool, marketOdds.markets, choiceNow);
   const inLossChoice = (game) => Boolean(loss && loss.picks.some((pick) => matchesLossOffer(game, pick)));
   const games = useMemo(() => {
     const q = f.q.trim().toLowerCase();
@@ -628,6 +632,8 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
       <div className="mb-4 grid gap-3 sm:grid-cols-2">
         {choiceCards.map(({ arm, ...card }) => <Choice key={arm} {...card} pickState={pickState} onSelect={selectPick} />)}
       </div>
+      <PairPicks groups={pairGroups} onSelect={selectOption}
+        isSelected={(game, option) => selections.some((item) => item.key === selectionKey(game, option))} />
       <MarketCandidates rows={marketCandidates} pickState={pickState} onSelect={selectPick} />
       {stale && (
         <div className="mb-5 rounded-lg border border-amber-300 bg-amber-50 px-5 py-4 text-amber-950">
