@@ -1794,6 +1794,8 @@ def main() -> int:
     attach_featured(doc, prediction_runtime.featured_records())
     from game_pick import attach as attach_game_picks
     attach_game_picks(doc, prediction_runtime.game_pick_records())
+    from newspim_previews import attach_recent
+    attach_recent(doc)
     _sanitize_prediction_document(doc)
     deduplicate_game_sections(doc)
     persist_artifact("picks_v2", doc, OUT / "picks_v2.json")
