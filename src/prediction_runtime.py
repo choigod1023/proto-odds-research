@@ -295,6 +295,7 @@ def _revision_signature(
         "final_probability": probability.get("final"),
         "artifact_hash": model.get("artifact_hash"),
         **({"featured_pick": predictions["featured_pick"]} if predictions.get("featured_pick") else {}),
+        **({"game_pick": predictions["game_pick"]} if predictions.get("game_pick") else {}),
         "features_hash": hashlib.sha256(
             _canonical_json(signature_features).encode("utf-8")
         ).hexdigest(),

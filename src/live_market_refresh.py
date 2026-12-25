@@ -24,6 +24,7 @@ from game_dedup import deduplicate_game_sections  # noqa: E402
 from prediction_ledger import (LedgerConflictError, LedgerCorruptionError,  # noqa: E402
                                LedgerLockTimeout, PredictionLedgerError)
 from prediction_performance import performance_index
+from game_pick import VERSION as GAME_PICK_VERSION, choose as choose_game_pick
 from prediction_runtime import PredictionRuntime, kickoff_utc  # noqa: E402
 from runtime_db import database_enabled, load_artifact, persist_artifact  # noqa: E402
 
@@ -538,7 +539,15 @@ def refresh_document(document: dict, live_odds: dict, *,
                     and prior.get("status") == "withheld"
                     and prior.get("reason") == "no_eligible_pregame_votes"):
                 tipster_changed = True
-        if (old_signature == new_signature and game.get("status") == target_status
+        # A fixture first recorded before the all-market pick existed needs one more
+        # revision, or its shown pick would never be frozen and graded. Stop well
+        # before T-30: a later revision would withdraw the recorded prediction.
+        # game_pick_version marks the attempt, so it happens at most once per fixture.
+        pick_unrecorded = (can_predict and game.get("prediction_record") and not game.get("game_pick_record")
+                           and game.get("game_pick_version") != GAME_PICK_VERSION
+                           and decision_clock < kickoff.replace(tzinfo=KST) - timedelta(minutes=40)
+                           and choose_game_pick(game) is not None)
+        if (old_signature == new_signature and not pick_unrecorded and game.get("status") == target_status
                 and not broken_revision and not player_changed and not tipster_changed):
             changed += int(display_changed)
             continue
@@ -596,6 +605,7 @@ def refresh_document(document: dict, live_odds: dict, *,
                 revision_time=max(revision_time,state_available)
             revision_stamp = revision_time.isoformat() if revision_time != observed else observed_at
             game["live_market_observed_at"] = observed_at
+            game["game_pick_version"] = GAME_PICK_VERSION
             game["decision_snapshot"] = build_decision_snapshot(
                 game, as_of=revision_stamp, built_at=max(decision_clock,revision_time).isoformat(),
                 tipster_votes=tipster_votes or [],
