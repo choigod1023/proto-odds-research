@@ -1131,6 +1131,9 @@ export function Game({ g: source, opts, wait, grades, lv, stale, generatedAt, ye
               </span>
             : liveClosed ? <OddsChip label="판정" value="마감" />
             : wait ? <OddsChip label="배당" value={stale ? "갱신 지연" : waitText === "상태 확인 불가" ? "확인 불가" : "확인 중"} />
+            : mainPick ? <OddsChip label={`추천 · ${mainPick.option.market}${mainPick.option.label ? ` ${mainPick.option.label}` : ""}`}
+                value={<>{mainPick.option.선택} {odds(mainPick.option.배당)}배<small className="block text-center font-normal">적중 {pct(mainPick.probability)}</small></>}
+                grade={oddsGrade ? gcls(oddsGrade.grade) : "U"} highlighted title="이 경기의 추천 픽 · 전 마켓 비교 기준" />
             : oddsOption ? <OddsChip
                   label={!locked && recommendation && oddsOption.label ? `${oddsOption.선택} · ${oddsOption.label}` : oddsOption.선택}
                   value={odds(oddsOption.배당)}
