@@ -64,6 +64,25 @@ test("explorer groups by sport and league and renders only the first league with
         choice_reasons: { challenge_choice: "서버가 보낸 이유" } } }));
     assert.match(page, /핸디캡 · 한경기구매/);
     assert.match(page, /서버가 보낸 이유/);
+    // 같은 경기가 두 회차에 발매되면 목록에 없는 회차의 선택도 보여 주고 담을 수 있어야 한다.
+    const stampNow = new Date(Date.now()).toISOString();
+    const listed = { year: 2099, date: "09.06(일) 18:00", round: 2, status: "경기전", sport: "vl", league: "KOVO여", home: "대전정관", away: "GS칼텍스",
+      options: [{ 게임번호: "0150", market: "승패", n_way: 2, label: "", line: null, 선택: "홈", 배당: 2.3 }] };
+    const source = { sport: "vl", league: "KOVO여", home: "대전정관", away: "GS칼텍스", date: listed.date, n_way: 2, label: "", result: "경기전" };
+    const overlap = { ...listed, round: 1, game_no: "0163", market: "핸디캡", market_label: "H +1.5", sel: "핸디홈", odds: 1.61,
+      match: "대전정관 vs GS칼텍스", single_eligible: true, historical_roi: -.12, market_prob: .56, kickoff_at: "2099-09-06T09:00:00Z" };
+    const renderOverlap = (result, price = 1.61, live = listed) => renderToStaticMarkup(createElement(GameList, {
+      data: { live: [live], past: [], year: 2099, generated_at: stampNow },
+      marketOdds: { generated_at: stampNow, markets: { 1: { "0162": { ...source, game_no: "0162", market: "승패", odds: [2.3, 1.43], result },
+        "0163": { ...source, game_no: "0163", market: "핸디캡", label: "H +1.5", odds: [price, 1.99], result } } } },
+      today: { year: 2099, generated_at: stampNow, source_generated_at: stampNow, market_candidates: [overlap],
+        handicap_choice: { legs: 1, picks: [overlap], actual_odds: 1.61, historical_expected_roi: -.12 } } }));
+    const shown = renderOverlap("경기전");
+    assert.match(shown, /핸디캡 · 한경기구매/);
+    assert.match(shown, /전 마켓 후보 1개 · 핸디캡 1/);
+    assert.match(shown, /<button(?![^>]*disabled)[^>]*>담기<\/button>/);
+    for (const hidden of [renderOverlap("취소"), renderOverlap("경기전", 1.7), renderOverlap("경기전", 1.61, { ...listed, _liveStarted: true }),
+      renderOverlap("경기전", 1.61, { ...listed, away: "다른 팀" })]) assert.match(hidden, /핸디캡 · 패스/);
     const record = { recorded: 3, settled: 2, pending: 1, hit_rate: .5, roi: -.285,
       recent: [{ day: "2099-09-05", result: "hit", profit: .43, picks: [{ ...pick, match: "홈0 vs 원정0", result: "hit" }] }] };
     const tracked = renderToStaticMarkup(createElement(Choice, { title: "적중 우선", note: "설명", choice: null, record }));

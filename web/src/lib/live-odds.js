@@ -129,6 +129,21 @@ const optionsFromRows = (rows) => rows.flatMap((row) => {
   }));
 });
 
+/**
+ * 같은 경기가 두 회차에 함께 발매되면 경기 목록에는 한 회차만 들어온다. 목록에 없는
+ * 회차의 상품을 실시간 배당 문서로 만들어, 그 회차의 선택도 확인하고 담을 수 있게 한다.
+ * 같은 경기로 확인되고 아직 시작하지 않은 경우만 만든다.
+ */
+export function unlinkedOfferGames(fixtures, marketOdds) {
+  return (fixtures || []).flatMap(({ sourceRows, linkedGame, ...fixture }) => {
+    if (!linkedGame || linkedGame._liveStarted || linkedGame.status !== "경기전") return [];
+    const rows = rowsForGame(fixture, marketOdds?.markets?.[String(fixture.round)])
+      .filter((row) => row.league === fixture.league && row.sport === fixture.sport && row.result === "경기전");
+    const options = optionsFromRows(rows);
+    return options.length ? [{ ...fixture, status: "경기전", options }] : [];
+  });
+}
+
 const structureSignature = (options) => JSON.stringify((options || []).map((option) => [
   String(option?.["게임번호"] ?? ""), option?.market || "", option?.label || "",
   option?.line ?? null, option?.["선택"] || "",

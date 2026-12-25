@@ -31,7 +31,7 @@ import { infoTabs, pitcherMetrics, sourceFor, starterFor, teamRecordFor,
 import { performanceAnalysis } from "../lib/performance-analysis.js";
 import { buildDecisionViewModel, resolveDecisionOption } from "../lib/decision-view-model.js";
 import { usesTipsterVote, tipsterPolicyInfo, tipsterVoteSummary, tipsterWithholdLabel, isMarketFallback } from "../lib/fixed-tipster-policy.js";
-import { repriceGameOdds, rowsForGame } from "../lib/live-odds.js";
+import { repriceGameOdds, rowsForGame, unlinkedOfferGames } from "../lib/live-odds.js";
 import { alignTodayRecommendations, buildTodayMemberships,
   todaySelectionForGame } from "../lib/unified-recommendation.js";
 import { usePolledData } from "../lib/poll.js";
@@ -427,6 +427,9 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
     () => deduplicateGameCards([...(data.live || []), ...(data.past || [])]),
     [data]);
   const unlinkedPool = useMemo(() => missingMarketFixtures(data, marketOdds), [data, marketOdds]);
+  const offerGames = useMemo(() => [...(data.live || []),
+    ...(isDataStale(marketOdds?.generated_at) ? [] : unlinkedOfferGames(unlinkedPool, marketOdds))],
+  [data, unlinkedPool, marketOdds]);
   const recommendationClock = useTodayClock(today);
   const clock = Math.max(recommendationClock, dateClock);
   const alignedToday = useMemo(() => alignTodayRecommendations(today, pool), [today, pool]);
@@ -470,19 +473,19 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
   const choicesFresh = !stale && !isDataStale(today?.generated_at)
     && !isDataStale(today?.source_generated_at || today?.generated_at);
   const choiceNow = Math.max(clock, Date.now());
-  const loss = choicesFresh && currentLossChoice(activeToday.loss_choice, data.live, choiceNow);
-  const hit = choicesFresh && currentLossChoice(activeToday.hit_choice, data.live, choiceNow);
+  const loss = choicesFresh && currentLossChoice(activeToday.loss_choice, offerGames, choiceNow);
+  const hit = choicesFresh && currentLossChoice(activeToday.hit_choice, offerGames, choiceNow);
   const choiceCards = CHOICE_CARDS.map((card) => {
     const published = activeToday[`${card.arm}_choice`];
     const choice = card.arm === "hit" ? hit : card.arm === "loss" ? loss
-      : choicesFresh && currentLossChoice(published, data.live, choiceNow);
+      : choicesFresh && currentLossChoice(published, offerGames, choiceNow);
     return { ...card, choice, record: today?.choice_performance?.[card.arm],
       reason: choice ? null : !choicesFresh ? "자료 갱신이 늦어져 선택을 멈췄습니다"
         : published ? "배당이 바뀌었거나 경기가 시작되어 다시 계산하고 있습니다"
         : activeToday.choice_reasons?.[`${card.arm}_choice`] || "조건에 맞는 경기가 없습니다" };
   });
   const offerFor = (pick) => {
-    const game = data.live?.find((row) => matchesLossOffer(row, pick));
+    const game = offerGames.find((row) => matchesLossOffer(row, pick));
     const option = game?.options.find((o) => isPickOption(o, pick));
     return option && !decisionFrozen(game, choiceNow) ? { game, option } : null;
   };
@@ -495,7 +498,7 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
     if (offer) selectOption(offer.game, offer.option);
   };
   const marketCandidates = choicesFresh
-    ? currentMarketCandidates(activeToday.market_candidates, data.live, choiceNow) : [];
+    ? currentMarketCandidates(activeToday.market_candidates, offerGames, choiceNow) : [];
   const inLossChoice = (game) => Boolean(loss && loss.picks.some((pick) => matchesLossOffer(game, pick)));
   const games = useMemo(() => {
     const q = f.q.trim().toLowerCase();
