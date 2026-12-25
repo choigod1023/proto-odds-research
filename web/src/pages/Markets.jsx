@@ -472,6 +472,28 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
   const choiceNow = Math.max(clock, Date.now());
   const loss = choicesFresh && currentLossChoice(activeToday.loss_choice, data.live, choiceNow);
   const hit = choicesFresh && currentLossChoice(activeToday.hit_choice, data.live, choiceNow);
+  const choiceCards = CHOICE_CARDS.map((card) => {
+    const published = activeToday[`${card.arm}_choice`];
+    const choice = card.arm === "hit" ? hit : card.arm === "loss" ? loss
+      : choicesFresh && currentLossChoice(published, data.live, choiceNow);
+    return { ...card, choice, record: today?.choice_performance?.[card.arm],
+      reason: choice ? null : !choicesFresh ? "자료 갱신이 늦어져 선택을 멈췄습니다"
+        : published ? "배당이 바뀌었거나 경기가 시작되어 다시 계산하고 있습니다"
+        : activeToday.choice_reasons?.[`${card.arm}_choice`] || "조건에 맞는 경기가 없습니다" };
+  });
+  const offerFor = (pick) => {
+    const game = data.live?.find((row) => matchesLossOffer(row, pick));
+    const option = game?.options.find((o) => isPickOption(o, pick));
+    return option && !decisionFrozen(game, choiceNow) ? { game, option } : null;
+  };
+  const pickState = (pick) => {
+    const offer = offerFor(pick);
+    return !offer ? "closed" : selections.some((item) => item.key === selectionKey(offer.game, offer.option)) ? "selected" : "open";
+  };
+  const selectPick = (pick) => {
+    const offer = offerFor(pick);
+    if (offer) selectOption(offer.game, offer.option);
+  };
   const marketCandidates = choicesFresh
     ? currentMarketCandidates(activeToday.market_candidates, data.live, choiceNow) : [];
   const inLossChoice = (game) => Boolean(loss && loss.picks.some((pick) => matchesLossOffer(game, pick)));
@@ -599,10 +621,9 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
           selections={selections} onSaveBet={selectOption} />
       </GameInfoModal>}
       <div className="mb-4 grid gap-3 sm:grid-cols-2">
-        <Choice title="적중 우선" note="홀짝을 뺀 전 마켓에서 적중확률이 가장 높은 선택입니다. 배당이 낮아 수익률이 더 좋지는 않습니다" choice={hit} record={today?.choice_performance?.hit} />
-        <Choice title="덜 잃는 선택" note="과거 평균 손실이 가장 작은 선택입니다" choice={loss} record={today?.choice_performance?.loss} />
+        {choiceCards.map(({ arm, ...card }) => <Choice key={arm} {...card} pickState={pickState} onSelect={selectPick} />)}
       </div>
-      <MarketCandidates rows={marketCandidates} />
+      <MarketCandidates rows={marketCandidates} pickState={pickState} onSelect={selectPick} />
       {stale && (
         <div className="mb-5 rounded-lg border border-amber-300 bg-amber-50 px-5 py-4 text-amber-950">
           <b className="text-[15px]">데이터 갱신이 지연되고 있습니다</b>
@@ -805,9 +826,30 @@ function matchesLossOffer(game, pick) {
   return !game._liveStarted && game.status === "경기전" && !game._liveOddsChanged
     && String(game.round) === String(pick.round) && game.home === pick.home && game.away === pick.away
     && game.date === pick.date && game.league === pick.league && game.sport === pick.sport
-    && game.options?.some((o) => String(o.게임번호) === String(pick.game_no)
-      && o.market === pick.market && (o.label || "") === (pick.market_label || "")
-      && o.선택 === pick.sel && Number(o.배당) === pick.odds);
+    && game.options?.some((o) => isPickOption(o, pick));
+}
+
+function isPickOption(o, pick) {
+  return String(o.게임번호) === String(pick.game_no)
+    && o.market === pick.market && (o.label || "") === (pick.market_label || "")
+    && o.선택 === pick.sel && Number(o.배당) === pick.odds;
+}
+
+// 과거 재현 수치: 2024~2026년 460회차, 회차당 한 장 (위키 2026-12-25 기록).
+const CHOICE_CARDS = [
+  { arm: "hit", title: "적중 우선", note: "홀짝을 뺀 전 마켓에서 적중확률이 가장 높은 선택입니다. 배당이 낮아 수익률이 더 좋지는 않습니다" },
+  { arm: "loss", title: "덜 잃는 선택", note: "과거 평균 손실이 가장 작은 선택입니다" },
+  { arm: "handicap", title: "핸디캡", note: "핸디캡 1.5배 이상에서 적중확률이 가장 높은 선택입니다. 2024~2026년 단폴 재현은 적중 61.3%, 수익률 −7.3%였습니다" },
+  { arm: "totals", title: "언더오버", note: "언더오버 1.5배 이상에서 적중확률이 가장 높은 선택입니다. 2024~2026년 단폴 재현은 적중 60.0%, 수익률 −9.3%였습니다" },
+  { arm: "challenge", title: "도전 픽", note: "합산 2.5배 이상 2폴 중 적중확률이 가장 높은 조합입니다. 2024~2026년 재현은 적중 34.6%, 수익률 −13.6%로, 세 번 중 두 번은 틀렸습니다" },
+];
+
+function PickButton({ pick, pickState, onSelect }) {
+  if (!onSelect) return null;
+  const state = pickState?.(pick);
+  return <button type="button" className="bet-record-button" disabled={state !== "open"} onClick={() => onSelect(pick)}
+    aria-label={`${pick.match} ${pick.market} ${pick.sel} 선택 목록에 담기`}>
+    {state === "selected" ? "✓ 담김" : state === "open" ? "담기" : "마감"}</button>;
 }
 
 // Never shorten a stale two-leg comparison into a purported single-game offer.
@@ -830,7 +872,7 @@ export function currentMarketCandidates(rows, games, now) {
 const lossText = (roi) => "−" + Math.abs(roi * 100).toFixed(1) + "%";
 const hitText = (probability) => (probability * 100).toFixed(1) + "%";
 
-export function MarketCandidates({ rows }) {
+export function MarketCandidates({ rows, pickState, onSelect }) {
   if (!rows.length) return null;
   const counts = rows.reduce((result, row) => ({ ...result, [row.market]: (result[row.market] || 0) + 1 }), {});
   return <details className="mb-4 rounded border border-rule p-4 text-[13px]">
@@ -840,6 +882,7 @@ export function MarketCandidates({ rows }) {
       {rows.map((row) => <li key={[row.round, row.game_no, row.market, row.market_label, row.sel].join("|")} className="tnum border-t border-rule2 py-2">
         <b>{row.market} {row.market_label} {row.sel} · {odds(row.odds)}배 · 적중 {hitText(row.market_prob)}</b>
         <span className="block text-ink3">{row.round}회차 {row.game_no} · {row.date} · {row.league} · {row.match}{row.single_eligible ? " · 한경기구매" : ""} · 과거 평균 {lossText(row.historical_roi)}</span>
+        <PickButton pick={row} pickState={pickState} onSelect={onSelect} />
       </li>)}
     </ol>
   </details>;
@@ -865,14 +908,16 @@ export function ChoiceRecord({ record }) {
   </div>;
 }
 
-export function Choice({ title, note, choice, record }) {
+export function Choice({ title, note, choice, record, reason, pickState, onSelect }) {
   return <section className="grid content-start gap-2 rounded border border-rule p-4 text-[13px]" aria-label={title}>
     <h2 className="m-0 text-[16px] font-semibold">{title} · {choice ? choice.legs === 1 ? "한경기구매" : "2폴" : "패스"}</h2>
     <p className="m-0 text-ink3">{note}. 프로토 마진을 넘는 우위를 입증한 모델은 없습니다</p>
+    {!choice && reason && <p className="m-0" role="status">{reason}</p>}
     {choice?.market_hit_prob > 0 && <p className="tnum m-0 font-semibold">시장 기준 적중확률 {hitText(choice.market_hit_prob)}</p>}
     {choice && choice.picks.map((p) => <p key={p.event_key} className="tnum m-0">
       {p.round}회차 {p.game_no} · {p.match} · {p.market} {p.market_label} {p.sel} · {odds(p.odds)}배
       <span className="block text-ink3">{p.historical_source === "market_bins" && p.market + " "}{p.bin}배 구간 과거 평균 {lossText(p.historical_roi)}</span>
+      <PickButton pick={p} pickState={pickState} onSelect={onSelect} />
     </p>)}
     {choice?.legs === 2 && <p className="tnum m-0">합산 {odds(choice.actual_odds)}배 · 과거 환급률 기준 추정 {lossText(choice.historical_expected_roi)}</p>}
     <ChoiceRecord record={record} />
@@ -1040,6 +1085,7 @@ export function Game({ g, opts, wait, grades, lv, stale, generatedAt, year, toda
             {marketRecommendations.map(({item, result}) => isPassRecommendation(item, locked)
               ? <span key={`${item.selection_id}|${item.offer_id}`} className="rounded border border-rule2 px-2 py-0.5 text-ink3">
                 <b>{item.market} {item.label} · 패스</b>
+                <small className="block">참고 {item.selection} · <span className="tnum">{odds(item.odds)}배</span></small>
                 <small className="block">{PASS_TEXT}</small>
               </span>
               : <span key={`${item.selection_id}|${item.offer_id}`} className="rounded border border-rule2 px-2 py-0.5">

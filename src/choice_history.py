@@ -1,11 +1,12 @@
-"""적중 우선과 덜 잃는 선택을 하루 한 장씩 경기 전에 저장하고 공식 결과로 정산한다."""
+"""화면에 보여 주는 선택을 종류마다 하루 한 장씩 경기 전에 저장하고 공식 결과로 정산한다."""
 from copy import deepcopy
 from datetime import timedelta
 import math
 
 from recommendation_history import KST, number, settle_history, stamp
 
-ARMS = {"hit": "hit_choice", "loss": "loss_choice"}
+ARMS = {"hit": "hit_choice", "loss": "loss_choice", "handicap": "handicap_choice",
+        "totals": "totals_choice", "challenge": "challenge_choice"}
 LOCK = timedelta(minutes=30)
 MAX_SOURCE_AGE = timedelta(minutes=15)
 RECENT = 10

@@ -16,7 +16,8 @@ test('recommendations preserve product identity and never turn votes into probab
   const html=renderToStaticMarkup(createElement(View,{recommendations:found,onSelect:()=>{}}));
   assert.match(html,/data-recommendation-status="pass"/);
   assert.match(html,/<b>언더오버 U 2\.5 · 패스<\/b>/);
-  assert.doesNotMatch(html,/<button|선택 목록|언더오버 U 2\.5 · (언더|오버)|57\.0%|8\.3%/);
+  assert.match(html,/<button[^>]*>참고 선택 담기<\/button>/);
+  assert.doesNotMatch(html,/선택 목록|언더오버 U 2\.5 · (언더|오버)|57\.0%|8\.3%/);
 
   // Unmarked historical records retain the original pick and probability disclosure.
   const historical=(record,option=options[1])=>renderToStaticMarkup(createElement(View,{

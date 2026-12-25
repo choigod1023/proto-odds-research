@@ -146,6 +146,7 @@ export default function MarketRecommendations({ recommendations, onSelect, selec
         <b>{item.market} {item.label} · 패스</b>
         <p className="my-1">{PASS_TEXT}</p>
         <p className="my-1 text-ink3">참고 · {marketModelLabel(item.model)} · {item.selection} · {Number(item.odds).toFixed(2)}배{saved ? ` · 기록 ${capturedAt} · 참고 결과 ${resultLabel(result, {compact: true})}` : ""}</p>
+        {onSelect && !saved && <button type="button" className="bet-record-button" disabled={selected(option)} onClick={() => onSelect(option)}>{selected(option) ? "✓ 담김" : "참고 선택 담기"}</button>}
       </article>
       : <article className="mt-2 rounded border border-rule2 p-2 text-[12px] leading-6" key={`${item.selection_id}|${item.offer_id}`}>
       <b>{item.market} {item.label} · {item.selection} · 배당 {Number(item.odds).toFixed(2)}배</b>

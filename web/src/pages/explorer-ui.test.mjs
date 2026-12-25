@@ -29,6 +29,7 @@ test("explorer groups by sport and league and renders only the first league with
     assert.doesNotMatch(html, /추천만 보기/);
     assert.match(html, /덜 잃는 선택 · 패스/);
     assert.match(html, /적중 우선 · 패스/);
+    for (const title of ["핸디캡", "언더오버", "도전 픽"]) assert.ok(html.includes(`${title} · 패스`), title);
     const pick = { ...games[0], game_no: 7, market: "승패", sel: "홈", odds: 1.2,
       single_eligible: true, historical_roi: -.065, kickoff_at: "2099-09-06T09:00:00Z" };
     const choice = { picks: [pick], legs: 1, actual_odds: 1.2, historical_expected_roi: -.065 };
@@ -49,6 +50,20 @@ test("explorer groups by sport and league and renders only the first league with
     const card = renderToStaticMarkup(createElement(Choice, { title: "적중 우선", note: "설명", choice: { ...choice, market_hit_prob: .81 } }));
     assert.match(card, /적중 우선 · 한경기구매/);
     assert.match(card, /시장 기준 적중확률 81\.0%/);
+    const openCard = renderToStaticMarkup(createElement(Choice, { title: "핸디캡", note: "설명", choice, pickState: () => "open", onSelect: () => {} }));
+    assert.match(openCard, /<button(?![^>]*disabled)[^>]*>담기<\/button>/);
+    const closedCard = renderToStaticMarkup(createElement(Choice, { title: "핸디캡", note: "설명", choice, pickState: () => "closed", onSelect: () => {} }));
+    assert.match(closedCard, /<button[^>]*disabled=""[^>]*>마감<\/button>/);
+    const why = renderToStaticMarkup(createElement(Choice, { title: "도전 픽", note: "설명", choice: null, reason: "합산 2.5배 이상이 없습니다" }));
+    assert.match(why, /도전 픽 · 패스/);
+    assert.match(why, /합산 2\.5배 이상이 없습니다/);
+    const live = [{ ...fixture, event_key: "x" }];
+    const fresh = new Date(Date.now()).toISOString();
+    const page = renderToStaticMarkup(createElement(GameList, { data: { live, past: [], year: 2099, generated_at: fresh },
+      today: { year: 2099, generated_at: fresh, source_generated_at: fresh, handicap_choice: choice,
+        choice_reasons: { challenge_choice: "서버가 보낸 이유" } } }));
+    assert.match(page, /핸디캡 · 한경기구매/);
+    assert.match(page, /서버가 보낸 이유/);
     const record = { recorded: 3, settled: 2, pending: 1, hit_rate: .5, roi: -.285,
       recent: [{ day: "2099-09-05", result: "hit", profit: .43, picks: [{ ...pick, match: "홈0 vs 원정0", result: "hit" }] }] };
     const tracked = renderToStaticMarkup(createElement(Choice, { title: "적중 우선", note: "설명", choice: null, record }));

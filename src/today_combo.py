@@ -481,6 +481,63 @@ def hit_choice(offers: list[dict], grades: dict) -> dict | None:
                        math.prod(p["odds"] for p in picks)))
 
 
+CHALLENGE_ODDS = (2.5, 5.0)
+
+
+def market_choice(offers: list[dict], grades: dict, market: str) -> dict | None:
+    """한 마켓 안에서 1.5배 이상 최유력 중 적중확률이 가장 높은 선택을 고른다.
+
+    전 마켓 순위는 저배당 승패가 항상 이기므로 마켓마다 따로 고른다.
+    수익성 개선 규칙이 아니다.
+    """
+    return _best_choice(
+        [row for row in _with_history(offers, grades)
+         if row["market"] == market and row["odds"] >= PREFERRED_RECOMMENDATION_ODDS],
+        lambda picks: (-math.prod(p["market_prob"] for p in picks),
+                       math.prod(p["odds"] for p in picks)))
+
+
+def challenge_choice(offers: list[dict], grades: dict) -> dict | None:
+    """같은 회차 서로 다른 두 경기로 합산 2.5배 이상 5배 미만 중 적중확률이 가장 높은 2폴."""
+    low, high = CHALLENGE_ODDS
+    by_round: dict = {}
+    for row in sorted(_with_history(offers, grades), key=lambda r: (-r["market_prob"], r["odds"])):
+        by_round.setdefault(row["round"], []).append(row)
+    best = None
+    for rows in by_round.values():
+        for i, a in enumerate(rows):
+            for b in rows[i + 1:]:
+                probability = a["market_prob"] * b["market_prob"]
+                if best and probability <= best[0]:
+                    break  # 확률순이라 뒤쪽 상대는 더 나아질 수 없다.
+                if a["event_key"] != b["event_key"] and low <= a["odds"] * b["odds"] < high:
+                    best = (probability, [a, b])
+                    break
+    return _ticket(best[1]) if best else None
+
+
+def choice_reasons(offers: list[dict], grades: dict, choices: dict) -> dict:
+    """비어 있는 선택마다 후보가 어느 조건에서 없어졌는지 알려 준다."""
+    rows = _with_history(offers, grades)
+    reasons = {}
+    for field, market in (("handicap_choice", "핸디캡"), ("totals_choice", "언더오버")):
+        if choices.get(field):
+            continue
+        listed = sum(row["market"] == market for row in offers)
+        usable = [row for row in rows if row["market"] == market]
+        priced = [row for row in usable if row["odds"] >= PREFERRED_RECOMMENDATION_ODDS]
+        reasons[field] = (
+            f"지금 살 수 있는 {market} 경기가 없습니다" if not listed
+            else f"{market}에서 양쪽 확률이 같거나 비교할 과거 자료가 없습니다" if not usable
+            else f"{market} 유력 선택이 모두 1.5배 미만입니다" if not priced
+            else f"{market} 후보 {len(priced)}개가 있지만 한경기구매 지정도, 같은 회차의 다른 경기 짝도 없습니다")
+    if not choices.get("challenge_choice"):
+        reasons["challenge_choice"] = (
+            f"전 마켓 후보 {len(rows)}개로 같은 회차의 두 경기를 묶어도 합산 2.5배 이상 5배 미만이 없습니다"
+            if rows else "지금 살 수 있는 후보가 없습니다")
+    return reasons
+
+
 MARKET_CANDIDATE_FIELDS = (
     "event_key", "kickoff_at", "round", "game_no", "date", "sport", "league", "match",
     "home", "away", "market", "market_label", "sel", "odds", "bin", "single_eligible",
@@ -513,8 +570,10 @@ def _best_choice(eligible: list[dict], rank) -> dict | None:
                         pairs.append([a, b])
                         break
         picks = min(pairs, key=rank, default=None)
-    if not picks:
-        return None
+    return _ticket(picks) if picks else None
+
+
+def _ticket(picks: list[dict]) -> dict:
     return {"legs": len(picks), "picks": picks,
             "actual_odds": round(math.prod(p["odds"] for p in picks), 4),
             "market_hit_prob": round(math.prod(p["market_prob"] for p in picks), 4),
@@ -1016,6 +1075,11 @@ def build() -> dict:
     grades = load_runtime_artifact("loss_grades", GRADES) or {}
     choice = loss_choice(research, grades)
     hit = hit_choice(research, grades)
+    by_market = {
+        "handicap_choice": market_choice(research, grades, "핸디캡"),
+        "totals_choice": market_choice(research, grades, "언더오버"),
+        "challenge_choice": challenge_choice(research, grades),
+    }
     # 투표 정책은 승패·승무패만 다루므로, 아래에서 다른 마켓이 빠지기 전에 만든다.
     all_markets = market_candidates(operational, grades)
     enriched = _enrich_candidates(operational + research)
@@ -1051,7 +1115,8 @@ def build() -> dict:
         "probability_method": MARKET_PROBABILITY_METHOD,
         "basis": "한경기구매가 확인되면 단폴, 아니면 같은 회차의 2폴을 비교한다. "
                  "손실 최소는 2방향 또는 승무패 정배, 적중 우선은 홀짝을 뺀 전 마켓 정배에서 고른다. "
-                 "둘 다 1.0~1.3배를 우선하며 5배 이상은 제외한다.",
+                 "둘 다 1.0~1.3배를 우선하며 5배 이상은 제외한다. "
+                 "핸디캡과 언더오버는 1.5배 이상에서 따로 고르고, 도전 픽은 합산 2.5배 이상 5배 미만 2폴이다.",
         "n_candidates": len(display_cands),
         "n_primary_candidates": sum(
             1 for candidate in display_cands if candidate.get("recommendation_priority") == "primary"
@@ -1069,6 +1134,8 @@ def build() -> dict:
         "solo": None,
         "loss_choice": choice,
         "hit_choice": hit,
+        **by_market,
+        "choice_reasons": choice_reasons(research, grades, by_market),
         "market_candidates": all_markets,
         "plans": [],
         "recommendation": {

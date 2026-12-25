@@ -489,7 +489,7 @@ export function nextTodayRefreshDelay(
     ? maxWait : MAX_TODAY_RECHECK_MS;
   if (!today) return waitLimit;
   const nextKickoff = [...futureCandidatesInWindow(today, now).candidates, ...(today.loss_choice?.picks || []),
-    ...(today.hit_choice?.picks || []), ...(today.market_candidates || [])]
+    ...["hit", "handicap", "totals", "challenge"].flatMap((arm) => today[`${arm}_choice`]?.picks || []), ...(today.market_candidates || [])]
     .map((candidate) => kickoffTime(candidate, today.year))
     .filter((time) => time > now)
     .sort((a, b) => a - b)[0];

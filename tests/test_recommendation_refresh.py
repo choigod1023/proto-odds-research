@@ -26,7 +26,7 @@ def test_reason_distinguishes_status_changes():
     assert recommendation_refresh._reason(old, status) == "recommendation_status_changed"
 
 
-@pytest.mark.parametrize("name", ["loss_choice", "hit_choice"])
+@pytest.mark.parametrize("name", ["loss_choice", "hit_choice", "handicap_choice", "totals_choice", "challenge_choice"])
 def test_choice_revision_ignores_price_but_tracks_offer(name):
     old = {name: {"picks": [{"round": 2, "game_no": 5, "odds": 1.25}]}}
     new = json.loads(json.dumps(old))
