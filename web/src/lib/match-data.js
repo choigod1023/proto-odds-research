@@ -15,6 +15,24 @@ export async function readMatchJson(path, signal) {
   return response.json();
 }
 
+// 서버가 잠시 응답하지 않아도 빈 화면 대신 마지막 정상 목록을 보여 준다.
+const LAST_LIST = 'proodd-last-matches';
+export const LAST_LIST_MAX_MS = 6 * 3600 * 1000;
+
+export async function saveLastList(path, data, storage = globalThis.caches, now = Date.now()) {
+  try {
+    const cache = await storage.open(LAST_LIST);
+    await cache.put(`${API}${path}`, new Response(JSON.stringify({ savedAt: now, data })));
+  } catch { /* 저장하지 못해도 화면은 그대로 쓴다. */ }
+}
+
+export async function readLastList(path, storage = globalThis.caches, now = Date.now()) {
+  try {
+    const saved = await (await (await storage.open(LAST_LIST)).match(`${API}${path}`))?.json();
+    return saved?.data && now - saved.savedAt >= 0 && now - saved.savedAt <= LAST_LIST_MAX_MS ? saved : null;
+  } catch { return null; }
+}
+
 export async function readFixtureHistory(path, signal, legacyPath, project) {
   try {
     return await readMatchJson(path, signal);

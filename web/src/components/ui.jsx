@@ -78,7 +78,7 @@ export function GradeBadge({ grade, title }) {
   return (
     <span
       title={title}
-      className={`mr-[7px] inline-block h-4 w-4 rounded-[3px] text-center text-[10px] font-bold leading-4 ${
+      className={`mr-[7px] inline-block h-4 w-4 rounded-[3px] text-center text-[12px] font-bold leading-4 ${
         SEV_BG[grade] ?? SEV_BG.U
       }`}
     >
@@ -101,7 +101,7 @@ export function OddsChip({ label, value, grade = "U", title, highlighted = false
         highlighted ? "is-today-highlighted" : ""
       }`}
     >
-      <span className="text-[9.5px] tracking-[.03em] text-ink3">{label}</span>
+      <span className="text-[12px] tracking-[.03em] text-ink3">{label}</span>
       <span className="tnum text-[12.5px] font-semibold leading-[1.35]">
         {value}
       </span>

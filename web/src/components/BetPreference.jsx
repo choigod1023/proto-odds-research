@@ -157,19 +157,19 @@ export default function BetPreference({
     <>
       <div className="mt-2.5 grid gap-3 rounded-lg border border-rule2 bg-paper p-3 sm:grid-cols-[1fr_auto]">
         <div>
-          <div className="mb-1.5 text-[11px] text-ink3">나의 투입 성향</div>
+          <div className="mb-1.5 text-[12px] text-ink3">나의 투입 성향</div>
           <div className="flex flex-wrap gap-1.5">
             {Object.entries(PROFILES).map(([key, item]) => (
               <Choice key={key} active={preference.profile === key} onClick={() => chooseProfile(key)}>
                 {item.label}
-                <span className="tnum text-[10.5px] text-ink3">{item.ratio * 100}%</span>
+                <span className="tnum text-[12px] text-ink3">{item.ratio * 100}%</span>
               </Choice>
             ))}
           </div>
-          <div className="mt-1.5 text-[11.5px] leading-[1.55] text-ink2">{profile.note}</div>
+          <div className="mt-1.5 text-[12px] leading-[1.55] text-ink2">{profile.note}</div>
         </div>
 
-        <label className="text-[11px] text-ink3">
+        <label className="text-[12px] text-ink3">
           하루 예산
           <div className="mt-1 flex items-center gap-1.5">
             <input
@@ -190,7 +190,7 @@ export default function BetPreference({
       {shouldPass && challenges.length > 0 && (
         <div className="mt-2.5 rounded-lg border border-rule2 bg-panel p-3">
           <div className="text-[12px] font-semibold text-ink">금액별 구매안</div>
-          <div className="mt-0.5 text-[10.5px] leading-[1.55] text-ink3">
+          <div className="mt-0.5 text-[12px] leading-[1.55] text-ink3">
             {recommendationAction === "challenge"
               ? "현재 우선안은 적중 우선 조합과 예산 10% 수준(최소 1,000원)을 먼저 선택한다. "
               : "목표 배당과 투입 금액을 함께 고른다. 기본은 3배 적중 우선안이다. "}
@@ -222,11 +222,11 @@ export default function BetPreference({
                     active ? "border-ink bg-paper" : "border-rule bg-paper hover:border-ink3"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2 text-[11px] text-ink3">
+                  <div className="flex items-center justify-between gap-2 text-[12px] text-ink3">
                     <span className="tnum font-semibold text-ink">{money(option.stake)}</span>
                     <span>{option.target}배 목표</span>
                   </div>
-                  <div className="mt-1 text-[10.5px] leading-[1.5] text-ink2">
+                  <div className="mt-1 text-[12px] leading-[1.5] text-ink2">
                     실배당 <b className="tnum text-ink">{option.actual_odds.toFixed(2)}×</b><br />
                     상관 스트레스 적중 <b className="tnum text-ink">{((option.correlation_stress_hit_est ?? option.independent_hit_est ?? option.calibrated_hit_est ?? 0) * 100).toFixed(1)}%</b><br />
                     적중 시 <b className="tnum text-ink">+{money(option.net_profit)}</b><br />
@@ -240,7 +240,7 @@ export default function BetPreference({
       )}
 
       {shouldPass && (
-        <div className="mt-2.5 rounded-md border border-sev2 bg-paper px-3 py-2 text-[11.5px] leading-[1.55] text-sev3">
+        <div className="mt-2.5 rounded-md border border-sev2 bg-paper px-3 py-2 text-[12px] leading-[1.55] text-sev3">
           {selectedIndex < 0
             ? "단폴은 ‘한경기’ 지정 여부를 확인하기 전에는 자동 투입하지 않는다."
             : activeChallenge
@@ -263,7 +263,7 @@ export default function BetPreference({
             <Stat k="실패 시 손실" v={`−${money(stake)}`} tone="sev" />
             <Stat k="남겨두는 돈" v={money(reserve)} />
           </div>
-          <div className="mt-2 text-[11px] leading-[1.6] text-ink3">
+          <div className="mt-2 text-[12px] leading-[1.6] text-ink3">
             조합 선택과 자금 성향은 분리된다. 금액은 예산 시뮬레이션이며 적중 환급은 실배당 단순 곱이다. 최종 배당과
             구매 가능 여부는 구매 화면에서 다시 확인해야 한다. 설정은 이 브라우저에 저장된다.
           </div>

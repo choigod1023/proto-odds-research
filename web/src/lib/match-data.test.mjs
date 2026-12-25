@@ -62,3 +62,17 @@ test('recent result settlement uses compact history even when list is today-only
   const compact=recommendationResults(today,{live:[],past:[],result_games:[old]},null,now);
   assert.equal(compact.hit,1);assert.deepEqual(compact,full);
 });
+
+test("the last good list is kept for a short time and survives a missing or broken store", async () => {
+  const { saveLastList, readLastList, LAST_LIST_MAX_MS } = await import("./match-data.js");
+  const kept = new Map();
+  const storage = { open: async () => ({ put: async (key, value) => kept.set(key, value), match: async (key) => kept.get(key)?.clone() }) };
+  const path = "/api/matches?scope=recent";
+  assert.equal(await readLastList(path, storage, 1000), null);
+  await saveLastList(path, { live: [1] }, storage, 1000);
+  assert.deepEqual(await readLastList(path, storage, 2000), { savedAt: 1000, data: { live: [1] } });
+  assert.equal(await readLastList(path, storage, 1001 + LAST_LIST_MAX_MS), null);
+  assert.equal(await readLastList(path, storage, 999), null);
+  await saveLastList(path, {}, undefined);
+  assert.equal(await readLastList(path, undefined), null);
+});

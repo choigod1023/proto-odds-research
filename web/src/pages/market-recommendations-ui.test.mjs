@@ -30,8 +30,16 @@ test('the pregame pick area includes winner, handicap and total in the card and 
       : html.split('class="match-call-inline"')[1].split('<span class="flex flex-wrap items-start gap-1.5">')[0];
     // 대표 픽은 전 마켓에서 고르고, 나머지 마켓의 픽도 패스 없이 보여 준다.
     const text=pickArea.replace(/<[^>]*>/g,'');
-    assert.match(text,/전 마켓 예측 픽/);
-    assert.match(text,/승패\s+·?\s*원정/);
+    if(detailOnly) {
+      assert.match(text,/전 마켓 예측 픽/);
+      assert.match(text,/승패\s+·?\s*원정/);
+    } else {
+      // 목록에서는 대표 픽을 오른쪽 추천 칸에 한 번만 적는다.
+      assert.doesNotMatch(text,/전 마켓 예측 픽|승패/);
+      const row=html.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ');
+      assert.equal((row.match(/승패 원정/g)||[]).length,1);
+      assert.match(row,/추천 · 승패 원정/);
+    }
     assert.match(text,/언더오버 U 2\.5 · 언더 · 1\.80배 · 적중확률 51\.4%/);
     assert.match(text,/핸디캡 H -1\.5 · 핸디홈 · 1\.80배/);
     assert.doesNotMatch(text,/패스/);

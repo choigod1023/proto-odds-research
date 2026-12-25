@@ -66,7 +66,7 @@ export default function Slip() {
           <p className="py-7 text-center text-ink3">조건에 맞는 발매 경기 배당이 없습니다.</p> :
           <table className="slip-table w-full min-w-[760px] border-collapse text-[12.5px]">
             <caption className="sr-only">프로토 승부식 게임번호와 최신 배당</caption>
-            <thead><tr className="text-left text-[11px] text-ink3">
+            <thead><tr className="text-left text-[12px] text-ink3">
               <th className="border-b border-rule2 p-2 text-right">번호</th>
               <th className="border-b border-rule2 p-2">회차·시간</th>
               <th className="border-b border-rule2 p-2">경기</th>

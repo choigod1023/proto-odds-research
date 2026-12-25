@@ -36,7 +36,7 @@ export default function Lotto() {
       <header>
         <h1 className="mt-[22px] mb-1 text-[22px] leading-snug tracking-[-.01em]">로또 6/45 검증실</h1>
         <p className="m-0 text-[13.5px] text-ink2">패턴을 믿기 전에 균등모델과 미공개 회차에서 먼저 겨룬다.</p>
-        <div className="mt-1.5 text-[11.5px] text-ink3">
+        <div className="mt-1.5 text-[12px] text-ink3">
           공식 {d.draw_count.toLocaleString("ko-KR")}회 · 데이터 마감 {d.data_cutoff_draw_no}회 · {d.data_cutoff_draw_date}
         </div>
       </header>
@@ -81,7 +81,7 @@ export default function Lotto() {
       <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2">
         {combos.map((row, index) => <Combination key={row.numbers.join("-")} row={row} index={index} />)}
       </div>
-      <p className="mt-2 text-[11.5px] leading-[1.7] text-ink3">
+      <p className="mt-2 text-[12px] leading-[1.7] text-ink3">
         고유 {shown}조합의 공정 추첨 1등 확률은 {shown.toLocaleString("ko-KR")} / 8,145,060이다.
         조합 간 거리는 하위등수 결과의 동조를 줄이지만 1등 확률을 추가로 높이지 않는다.
       </p>
@@ -100,7 +100,7 @@ export default function Lotto() {
       <Card className="overflow-x-auto px-4 py-3.5">
         <table className="w-full min-w-[520px] border-collapse text-[12.5px]">
           <thead><tr>{["후보", "Brier 개선", "조합 로그점수 개선", "후반 재현", "판정"].map((h) =>
-            <th key={h} className="border-b border-rule2 pb-1.5 pr-3 text-left text-[11px] font-medium text-ink3">{h}</th>)}</tr></thead>
+            <th key={h} className="border-b border-rule2 pb-1.5 pr-3 text-left text-[12px] font-medium text-ink3">{h}</th>)}</tr></thead>
           <tbody>{Object.entries(backtest.models).map(([name, row]) => (
             <tr key={name}>
               <td className="border-b border-rule2 py-2 pr-3 font-medium">{modelLabel(name)}</td>
@@ -111,7 +111,7 @@ export default function Lotto() {
             </tr>
           ))}</tbody>
         </table>
-        <p className="mb-0 mt-2.5 text-[11.5px] leading-[1.7] text-ink3">양수면 균등보다 낫다. 두 지표의 95% 신뢰하한과 평가 후반부가 모두 양수일 때만 번호 가중치를 켠다.</p>
+        <p className="mb-0 mt-2.5 text-[12px] leading-[1.7] text-ink3">양수면 균등보다 낫다. 두 지표의 95% 신뢰하한과 평가 후반부가 모두 양수일 때만 번호 가중치를 켠다.</p>
       </Card>
 
       <SectionTitle>미래상수는 어디에 썼나</SectionTitle>
@@ -130,7 +130,7 @@ export default function Lotto() {
         <KeyValue k="생성 시각" v={d.preregistration.generated_at} />
         <KeyValue k="데이터 SHA-256" v={d.preregistration.data_hash} mono />
         <KeyValue k="예측 SHA-256" v={d.preregistration.prediction_hash} mono />
-        <p className="mb-0 mt-2 text-[11.5px] text-ink3">결과가 나온 뒤 시드나 실패 조합을 바꾸지 않는다. 같은 대상 회차의 기존 등록은 덮어쓰지 않는다.</p>
+        <p className="mb-0 mt-2 text-[12px] text-ink3">결과가 나온 뒤 시드나 실패 조합을 바꾸지 않는다. 같은 대상 회차의 기존 등록은 덮어쓰지 않는다.</p>
       </Card>
 
       <details className="card mt-3 rounded-card border border-rule bg-panel">
@@ -142,7 +142,7 @@ export default function Lotto() {
         </div>
       </details>
 
-      <footer className="mt-8 border-t border-rule pt-4 text-[11.5px] leading-[1.85] text-ink3">
+      <footer className="mt-8 border-t border-rule pt-4 text-[12px] leading-[1.85] text-ink3">
         <p className="m-0">출처 <a className="text-signal" href={d.official_source}>동행복권 공식 회차 결과</a> · 연구/검증 목적 · 구매·당첨 보장 기능 없음</p>
         <p className="m-0">19세 미만은 복권을 구매할 수 없다. 구매 예산과 손실 한도는 모델 밖에서 먼저 정한다.</p>
       </footer>
@@ -163,26 +163,26 @@ function Combination({ row, index }) {
   return (
     <Card className="px-3.5 py-3">
       <div className="flex items-center justify-between gap-2">
-        <span className="tnum text-[11px] text-ink3">{String.fromCharCode(65 + index)}</span>
-        <span className="text-[10.5px] text-ink3">중복거리 {row.min_distance_from_previous}/6</span>
+        <span className="tnum text-[12px] text-ink3">{String.fromCharCode(65 + index)}</span>
+        <span className="text-[12px] text-ink3">중복거리 {row.min_distance_from_previous}/6</span>
       </div>
       <div className="mt-2 flex flex-wrap gap-1.5">{row.numbers.map((n) =>
         <span key={n} className="tnum inline-flex h-8 w-8 items-center justify-center rounded-full border border-rule bg-paper text-[12px] font-semibold">{n}</span>)}</div>
-      <div className="mt-2 text-[10.5px] text-ink3">인기위험 {Number(row.popularity_risk?.score || 0).toFixed(1)} · {reasons.length ? reasons.join(" · ") : "탐지된 전형 패턴 없음"}</div>
+      <div className="mt-2 text-[12px] text-ink3">인기위험 {Number(row.popularity_risk?.score || 0).toFixed(1)} · {reasons.length ? reasons.join(" · ") : "탐지된 전형 패턴 없음"}</div>
     </Card>
   );
 }
 
 function AuditCell({ label, stat, p }) {
-  return <div><div className="tick">{label}</div><div className="tnum mt-0.5 text-[16px] font-semibold">{Number(stat).toFixed(3)}</div><div className="tnum text-[11px] text-ink3">보정 p={pvalue(p)}</div></div>;
+  return <div><div className="tick">{label}</div><div className="tnum mt-0.5 text-[16px] font-semibold">{Number(stat).toFixed(3)}</div><div className="tnum text-[12px] text-ink3">보정 p={pvalue(p)}</div></div>;
 }
 
 function FutureCell({ symbol, title, text }) {
-  return <div className="border-l-2 border-rule pl-3"><div className="tnum text-[16px] font-semibold">{symbol}</div><div className="text-[12.5px] font-semibold">{title}</div><div className="mt-1 text-[11.5px] leading-[1.65] text-ink3">{text}</div></div>;
+  return <div className="border-l-2 border-rule pl-3"><div className="tnum text-[16px] font-semibold">{symbol}</div><div className="text-[12.5px] font-semibold">{title}</div><div className="mt-1 text-[12px] leading-[1.65] text-ink3">{text}</div></div>;
 }
 
 function KeyValue({ k, v, mono }) {
-  return <div className="grid gap-1 border-b border-rule2 py-1.5 sm:grid-cols-[150px_1fr]"><span className="text-ink3">{k}</span><span className={`${mono ? "tnum break-all text-[10.5px]" : ""}`}>{v || "—"}</span></div>;
+  return <div className="grid gap-1 border-b border-rule2 py-1.5 sm:grid-cols-[150px_1fr]"><span className="text-ink3">{k}</span><span className={`${mono ? "tnum break-all text-[12px]" : ""}`}>{v || "—"}</span></div>;
 }
 
 function modelLabel(name) {
