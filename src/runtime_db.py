@@ -732,6 +732,12 @@ class RuntimeDatabase(DatasetStore):
     def prediction_records(self) -> list[dict[str, Any]]:
         return list(self.iter_prediction_records())
 
+    def prediction_record(self, sequence: int) -> dict[str, Any] | None:
+        with self.connect() as connection:
+            row = connection.execute(
+                "SELECT record_json FROM prediction_records WHERE ledger_sequence=?", (sequence,)).fetchone()
+        return json.loads(row["record_json"]) if row else None
+
     def iter_prediction_records(self) -> Iterator[dict[str, Any]]:
         """Do not keep the entire serialized ledger beside its decoded copy."""
         # A decoder normally shares keys only within one record. Feature histories
