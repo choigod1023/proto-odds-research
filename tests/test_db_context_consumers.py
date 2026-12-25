@@ -286,3 +286,33 @@ def test_weather_poll_and_feature_publish_need_no_export_files(db, monkeypatch):
     assert baseball_live_features.main() == 0
     store = recommendation_context.ContextStore(year=2026)
     assert store.features["today"]["raw_features"]["home_starter_era_edge"] == 2.0
+
+
+def test_weather_loader_keeps_only_usable_forecasts_with_identical_selection(db, monkeypatch):
+    def forecast(venue, observed, valid, temperature):
+        return {"venue_id": venue, "source": "test", "roof": "open", "timezone": "UTC", "observed_at": observed,
+                "hourly": {"valid_at": [valid], **{field: [temperature] for field in weather_features.FIELDS}}}
+    rows = [forecast("jamsil", "2026-09-05T06:00:00Z", "2026-09-05T09:00:00", 20),
+            forecast("jamsil", "2026-09-05T07:00:00Z", "2026-09-05T10:00:00", 22),
+            forecast("jamsil", "2026-09-05T08:00:00Z", "2026-09-04T09:00:00", 99),
+            forecast("other", "2026-09-05T08:00:00Z", "2026-09-05T09:00:00", 77)]
+    free_context.append_jsonl(weather_watch.OUT, rows, stream="weather_forecasts")
+    forbid_files(monkeypatch)
+    generated = datetime(2026, 9, 5, 8, 30, tzinfo=timezone.utc)
+    venues = {("KBO", "LG"): {"venue_id": "jamsil"}}
+    row = lambda date: {"league": "KBO", "home": "LG", "game_datetime": date}
+    upcoming, finished = row("2026-09-05T18:00:00+09:00"), row("2026-09-04T18:00:00+09:00")
+    targets = baseball_live_features._weather_targets([upcoming, finished], venues, generated)
+    kept = weather_features.load_snapshots_for(targets)
+    assert [item["hourly"]["temperature_2m"][0] for item in kept] == [20, 22]
+    everything = weather_features.load_snapshots()
+    for game in (upcoming, finished):
+        assert baseball_live_features._weather(game, kept, venues, generated) == \
+            baseball_live_features._weather(game, everything, venues, generated)
+    assert baseball_live_features._weather(upcoming, kept, venues, generated)["temperature_2m_revision"] == 2
+
+
+def test_weather_history_is_not_read_without_upcoming_games(db, monkeypatch):
+    monkeypatch.setattr(weather_features.RuntimeDatabase, "iter_events",
+                        lambda *_args, **_kwargs: pytest.fail("history must not be read"))
+    assert weather_features.load_snapshots_for({}) == []
