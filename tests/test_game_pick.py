@@ -1,5 +1,7 @@
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+
+import pytest
 
 from game_pick import attach, choose
 from live_market_refresh import record_live_market_revisions, refresh_document, settle_live_market_results
@@ -68,3 +70,57 @@ def test_records_before_cutoff_and_settles_apart_from_the_winner_pick(tmp_path):
     assert runtime.game_pick_records()[event]["result"]["net_units"] == "0.31"
     attach(doc, runtime.game_pick_records())
     assert (doc["game_pick_performance"]["hits"], doc["game_pick_performance"]["settled"]) == (1, 1)
+
+
+@pytest.fixture
+def steady_votes(monkeypatch):
+    """The shared fixture re-dates its vote on every refresh, which alone forces a revision."""
+    import fixed_tipster_hybrid as policy
+    from public_tipster_votes import SOURCE, fixture_key
+    context = policy.context
+
+    def seeded(game, rows, as_of, built_at):
+        vote = dict(source=SOURCE, event_type="first_observed", eligible_pre_event=True,
+                    provenance="live_http_observation", market_type="full_game_winner", fixture=fixture_key(game),
+                    side="홈", voter="steady-author", pick_id="steady", observed_at="2026-08-29T01:00:00+00:00",
+                    source_url="https://pick79.com/posts/detail/steady/", content_hash="synthetic-steady-evidence")
+        return context(game, [vote], as_of, built_at)
+    monkeypatch.setattr(policy, "context", seeded)
+
+
+def recorded_before_the_feature(tmp_path, monkeypatch, clock):
+    """A fixture whose ledger record predates game_pick, with an otherwise stable input."""
+    import prediction_runtime
+    runtime = PredictionRuntime(tmp_path / "ledger.jsonl", clock=lambda: clock[0])
+    odds = feed()
+    with monkeypatch.context() as old:
+        old.setattr(prediction_runtime, "choose_game_pick", lambda game: None)
+        doc, _ = refresh_document({"live": [], "past": []}, odds)
+        record_live_market_revisions(doc, odds["generated_at"], runtime)
+    doc["live"][0].pop("game_pick_version")
+    assert doc["live"][0]["prediction_record"]
+    assert len(runtime.records()) == 1 and not runtime.game_pick_records()
+    return runtime, odds, doc
+
+
+def test_an_already_recorded_fixture_gets_its_pick_once_without_a_price_change(tmp_path, monkeypatch, steady_votes):
+    clock = [datetime(2026, 8, 30, 1, 5, tzinfo=UTC)]
+    runtime, odds, doc = recorded_before_the_feature(tmp_path, monkeypatch, clock)
+    for minute in (10, 20):
+        odds["generated_at"] = f"2026-08-30T01:{minute}:00+00:00"
+        clock[0] = datetime(2026, 8, 30, 1, minute + 1, tzinfo=UTC)
+        doc, _ = refresh_document(doc, odds)
+        record_live_market_revisions(doc, odds["generated_at"], runtime)
+        attach(doc, runtime.game_pick_records())
+        assert len(runtime.game_pick_records()) == 1 and len(runtime.records()) == 2
+
+
+def test_a_missing_pick_never_reopens_a_fixture_close_to_the_cutoff(tmp_path, monkeypatch, steady_votes):
+    clock = [datetime(2026, 8, 30, 1, 5, tzinfo=UTC)]
+    runtime, odds, doc = recorded_before_the_feature(tmp_path, monkeypatch, clock)
+    kickoff = datetime.fromisoformat(runtime.records()[0]["kickoff"])
+    before = deepcopy(doc["live"][0]["decision_snapshot"])
+    for minutes, reopened in ((40, False), (31, False), (20, False), (41, True)):
+        odds["generated_at"] = (kickoff - timedelta(minutes=minutes)).isoformat()
+        result, _ = refresh_document(deepcopy(doc), odds)
+        assert (result["live"][0]["decision_snapshot"] != before) is reopened
