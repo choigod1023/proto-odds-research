@@ -19,7 +19,7 @@ from pathlib import Path
 from runtime_db import RuntimeDatabase, database_enabled, persist_document, read_frame
 from zoneinfo import ZoneInfo
 
-from weather_features import load_snapshots, select_asof_forecast
+from weather_features import load_snapshots_for, select_asof_forecast
 
 ROOT = Path(__file__).resolve().parent.parent
 CONTEXT = ROOT / "data" / "raw" / "baseball_context" / "events.jsonl"
@@ -180,13 +180,27 @@ def _crowd_features(row: dict, index: dict[tuple[frozenset[str], str], dict]) ->
     }
 
 
+def _venue_for(row: dict, venues: dict[tuple[str, str], dict]) -> dict | None:
+    return venues.get((row.get("league"), VENUE_ALIAS.get(row.get("home"), row.get("home"))))
+
+
+def _weather_targets(rows: list[dict], venues: dict[tuple[str, str], dict],
+                     generated: datetime) -> dict[str, list[datetime]]:
+    """날씨를 붙일 수 있는, 아직 시작하지 않은 경기의 구장별 시작 시각."""
+    targets = defaultdict(list)
+    for row in rows:
+        game_time, venue = _aware_game_time(row.get("game_datetime")), _venue_for(row, venues)
+        if game_time and generated <= game_time and venue:
+            targets[venue["venue_id"]].append(game_time)
+    return dict(targets)
+
+
 def _weather(row: dict, snapshots: list[dict], venues: dict[tuple[str, str], dict],
              generated: datetime) -> dict | None:
     game_time = _aware_game_time(row.get("game_datetime"))
     if not game_time or generated > game_time:
         return None
-    team = VENUE_ALIAS.get(row.get("home"), row.get("home"))
-    venue = venues.get((row.get("league"), team))
+    venue = _venue_for(row, venues)
     if not venue:
         return None
     found = select_asof_forecast(
@@ -249,8 +263,8 @@ def build() -> dict:
     generated = datetime.now(timezone.utc)
     contexts = _latest_context()
     crowd_index = _crowd_index(_latest_crowd())
-    snapshots = load_snapshots()
     venues = _venue_map()
+    snapshots = load_snapshots_for(_weather_targets(contexts, venues, generated))
     rows = [feature_row(r, crowd_index, snapshots, venues, generated) for r in contexts]
     return {
         "generated_at": generated.isoformat(timespec="seconds"),

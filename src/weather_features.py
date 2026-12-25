@@ -44,6 +44,21 @@ def load_snapshots(path: Path = SNAPSHOTS) -> list[dict]:
     return out
 
 
+def load_snapshots_for(targets: dict[str, list[datetime]], path: Path = SNAPSHOTS,
+                       tolerance_minutes: int = 90) -> list[dict]:
+    """대상 구장의 킥오프 시각을 예보한 스냅샷만 남긴다.
+
+    select_asof_forecast 는 킥오프 근처 예보가 없는 스냅샷을 건너뛰므로 결과는 같고,
+    전체 이력을 한꺼번에 메모리에 올리지 않는다.
+    """
+    if not targets:
+        return []
+    rows = RuntimeDatabase().iter_events("weather_forecasts") if database_enabled() else load_snapshots(path)
+    return [row for row in rows if any(
+        _hour(row, _aware(kickoff), tolerance_minutes) is not None
+        for kickoff in targets.get(row.get("venue_id"), ()))]
+
+
 def _hour(snapshot: dict, target: datetime, tolerance_minutes: int) -> dict | None:
     zone = snapshot.get("timezone") or "Asia/Seoul"
     times = [_aware(x, zone) for x in snapshot["hourly"]["valid_at"]]
