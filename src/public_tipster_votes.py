@@ -16,6 +16,7 @@ import requests
 SOURCE = "public_fullgame_vote_v1"
 KST = timezone(timedelta(hours=9))
 HOSTS = {"pick79.com", "www.goli.tv"}
+MAX_PAGE_BYTES = 12_000_000  # The soccer listing alone passed 6.8 MB in December 2026.
 LEAGUES = {"프리미어리그": "EPL", "리그앙": "프리그1", "리그1": "프리그1",
            "J리그1": "J1리그", "J리그2": "J2리그", "AFC 챔피언스리그": "ACLE",
            "AFC챔피언스리그2": "ACL2", "잉글랜드캐피털원컵": "잉리그컵",
@@ -33,7 +34,9 @@ ALIASES = {
             "NC다이노스": "NC", "키움히어로즈": "키움"},
     "NBA": dict(zip(
         "샬럿호네츠|워싱턴위저즈|클리블랜드캐벌리어스|미네소타팀버울브스|보스턴셀틱스|시카고불스|마이애미히트|댈러스매버릭스|밀워키벅스|인디애나페이서스|오클라호마시티썬더|피닉스선즈|휴스턴로키츠|애틀랜타호크스|유타재즈|멤피스그리즐리스|덴버너기츠|골든스테이트워리어스|LA레이커스|LA클리퍼스|브루클린네츠|뉴욕닉스|올랜도매직|토론토랩터스|필라델피아세븐티식서스|디트로이트피스턴스|새크라멘토킹스".split("|"),
-        "샬럿호네 워싱위저 클리캐벌 미네울브 보스셀틱 시카불스 마이히트 댈러매버 밀워벅스 인디페이 오클썬더 피닉선즈 휴스로케 애틀호크 유타재즈 멤피그리 덴버너게 골든워리 LA레이커 LA클리퍼 브루네츠 뉴욕닉스 올랜매직 토론랩터 필라76s 디트피스 새크킹스".split())),
+        "샬럿호네 워싱위저 클리캐벌 미네울브 보스셀틱 시카불스 마이히트 댈러매버 밀워벅스 인디페이 오클썬더 피닉선즈 휴스로케 애틀호크 유타재즈 멤피그리 덴버너게 골든워리 LA레이커 LA클리퍼 브루네츠 뉴욕닉스 올랜매직 토론랩터 필라76s 디트피스 새크킹스".split())) | {
+        "샌안토니오스퍼스": "샌안스퍼", "뉴올리언스펠리컨스": "뉴올펠리", "포틀랜드트레일블레이저스": "포틀트레",
+        "멤피스그리즐리": "멤피그리", "필라델피아76ers": "필라76s", "디트로이트피스톤스": "디트피스"},
     "프리그1": {"파리생제르맹": "PSG", "올랭피크리옹": "리옹"},
     "ACLE": {"알아흘리": "알아흘사", "알사드": "알사드SC"},
     "ACL2": {"상하이": "상하선화", "상하이선화": "상하선화", "마치다": "마치다Z",
@@ -66,6 +69,13 @@ def team(name, league):
     key = re.sub(r"\s+", "", str(name)).upper()
     aliases = {k.upper(): v.upper() for k, v in ALIASES.get(league, {}).items()}
     return aliases.get(key, key)
+
+
+def kovo_league(home, away):
+    """The site files men's and women's matches under one KOVO; the teams tell them apart."""
+    found = [league for league in ("KOVO남", "KOVO여")
+             if {team(home, league), team(away, league)} <= {name.upper() for name in ALIASES[league].values()}]
+    return found[0] if len(found) == 1 else "KOVO"
 
 
 def kickoff(game):
@@ -156,6 +166,8 @@ def parse_page(url, html, observed_at):
             raise ValueError("not_scheduled")
         home, away = event["homeTeam"]["name"], event["awayTeam"]["name"]
         league = LEAGUES.get(event["superEvent"]["name"], event["superEvent"]["name"])
+        if league == "KOVO":
+            league = kovo_league(home, away)
         scheduled = stamp(event["startDate"])
         blocks = [x for x in soup.select(".section-widget")
                   if x.select_one("h2") and x.select_one("h2").get_text(strip=True) == "추천 픽"]
@@ -293,7 +305,7 @@ def fetch(session, url):
         start = time.monotonic()
         for part in r.iter_content(32768):
             data.extend(part)
-            if len(data) > 6_000_000 or time.monotonic()-start > 20:
+            if len(data) > MAX_PAGE_BYTES or time.monotonic()-start > 20:
                 raise ValueError("response_budget_exceeded")
         return data.decode("utf-8")
 
@@ -318,6 +330,8 @@ def collect(db, session):
     groups = []
     latest_links = []
     goli_titles = {}
+    newest = {}
+    today = now.astimezone(KST).date().isoformat()
     for category in ("soccer", "baseball", "basketball", "volleyball"):
         url = f"https://pick79.com/posts/{category}/"
         progress(f"listing:{category}")
@@ -325,6 +339,15 @@ def collect(db, session):
             soup = BeautifulSoup(fetch(session, url), "lxml", parse_only=SoupStrainer("a"))
             found = list(dict.fromkeys(urljoin(url, a["href"]).rstrip("/")+"/"
                          for a in soup.select('a[href*="/posts/detail/"]')))
+            # Links carry the match date. Months of finished matches share the page, so
+            # spend the budget on matches still ahead and report how old the site is.
+            dates = {link: re.search(r"-(20\d\d-\d\d-\d\d)-", link) for link in found}
+            if any(dates.values()):
+                newest[category] = max(m[1] for m in dates.values() if m)
+                found = [link for link in found if not dates[link] or dates[link][1] >= today]
+                if not found:
+                    counts[category+":no_upcoming_match"] += 1
+                    continue
             groups.append(found[:12])
             latest_links.extend(found[:1])
             if not found:
@@ -415,6 +438,7 @@ def collect(db, session):
             rejects[str(exc) if isinstance(exc, ValueError) else type(exc).__name__] += 1
         time.sleep(.25)
     summary.update(cursor=(cursor+len(rotated)) % max(1, len(rotating)),
+                   newest_match_dates=newest,
                    candidates=len(candidates), discovered=len(links), errors=dict(counts),
                    rejected=dict(rejects), sports=dict(sports))
     summary["status"] = "matched" if sports else "references_only" if summary["reference_observations_written"] else "no_eligible_votes"
@@ -429,9 +453,19 @@ def main():
         raise RuntimeError("Runtime database required; no fake local production intake")
     with requests.Session() as session:
         session.headers["User-Agent"] = "proto-odds-research/1.0 public-page-collector"
-        summary = collect(RuntimeDatabase(), session)
+        db = RuntimeDatabase()
+        summary = collect(db, session)
+        previews_ok = False
+        try:
+            import newspim_previews
+            previews = newspim_previews.collect(db, session, read_fixtures(db))
+            previews_ok = not previews["errors"]
+            print(json.dumps({"newspim_previews": previews}, ensure_ascii=False), flush=True)
+        except Exception as exc:  # Reference-only source: never fail the electorate's intake.
+            print(f"newspim_previews failed: {type(exc).__name__}", flush=True)
     print(json.dumps(summary, ensure_ascii=False), flush=True)
-    return 1 if summary["errors"] and not summary["parsed"] else 0
+    # A stalled tipster site must not block publishing what the other source found.
+    return 1 if summary["errors"] and not summary["parsed"] and not previews_ok else 0
 
 
 if __name__ == "__main__":

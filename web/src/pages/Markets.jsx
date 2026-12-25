@@ -1148,6 +1148,7 @@ export function Game({ g: source, opts, wait, grades, lv, stale, generatedAt, ye
                   title={`${!locked && recommendation ? "경기 전 1픽 · " : ""}${oddsOption.market}${oddsOption.label ? ` ${oddsOption.label}` : ""} · ${oddsOption.선택} 배당`} />
               : <OddsChip label="판정" value={pendingLabel} />}
         </span>
+        {g.outside_preview && phase === "upcoming" && <span className="pregame-probability">외부 전망 · {g.outside_preview.publisher}: {g.outside_preview.team} 우세 (참고용 · 추천 계산에 쓰지 않음)</span>}
         {!detailOnly && highlightedToday && evidence.summary && <span className="match-reason-preview"><b>경기력 근거</b> {evidence.summary}</span>}
         {votePolicy && !mainPick && !stale && !g._liveOddsChanged && <span className="pregame-probability">{voteSummary.text}{voteWithheld ? ` · ${tipsterWithholdLabel(voteInfo)}` : voteSummary.share !== null ? ` · 투표 ${(voteSummary.share * 100).toFixed(1)}% (지지율 · 예상 적중률 아님)` : ""}</span>}
         {!detailOnly && phase === "upcoming" && !recommendation && !mainPick && pick && !stale && !g._liveOddsChanged && <span className="pregame-probability">{votePolicy ? "배당 기반 시장확률" : locked ? "경기 전 확률" : hybridApplied ? "혼합 모델 확률" : "배당 기준 확률"} {locked ? (Number.isFinite(openingProbability) ? pct(openingProbability) : "기록 없음") : pct(currentProbability)} · {locked ? "경기 전 예상" : hybridApplied ? "시장 90% + 픽스터 10% · 수익성 미검증" : "현재 배당 기준"}</span>}

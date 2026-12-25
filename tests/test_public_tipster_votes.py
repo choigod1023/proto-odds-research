@@ -266,7 +266,7 @@ def test_http_redirect_and_oversized_body_fail_closed():
         def __enter__(self): return self
         def __exit__(self, *args): pass
         def raise_for_status(self): pass
-        def iter_content(self, size): yield b"x" * 6_000_001
+        def iter_content(self, size): yield b"x" * 12_000_001
     class Session:
         def get(self, url, **kw):
             assert kw["allow_redirects"] is False
@@ -402,3 +402,39 @@ def test_upcoming_goli_articles_are_prioritized_without_starving_rotation(tmp_pa
     assert start is not None
     assert mod.upcoming_goli_fixture("강원FC 대 쿠칭시티 AFC챔피언스리그2 10월26일 맞대결", [g, g], mod.stamp(AT)) is None
     assert mod.upcoming_goli_fixture("강원FC 대 쿠칭시티 AFC챔피언스리그2 10월26일 맞대결", [g], mod.stamp("2026-10-26T09:31:00Z")) is None
+
+
+def test_finished_matches_do_not_use_the_article_budget(tmp_path, monkeypatch):
+    import public_tipster_votes as mod
+    from datetime import datetime
+    from runtime_db import RuntimeDatabase
+    db = RuntimeDatabase(tmp_path / "stale.sqlite3")
+    db.store_artifact("picks_v2", {"live": []})
+    class Clock(datetime):
+        @staticmethod
+        def now(tz): return datetime.fromisoformat(AT.replace("Z", "+00:00"))
+    monkeypatch.setattr(mod, "datetime", Clock)
+    monkeypatch.setattr(mod.time, "sleep", lambda n: None)
+    calls = []
+    def http(session, url):
+        if "/posts/detail/" in url:
+            calls.append(url)
+            raise ValueError("missing_explicit_pick")
+        if "basketball" in url:
+            return ''.join(f'<a href="/posts/detail/a-{i}-2026-06-05-x">old</a>' for i in range(20)) + \
+                '<a href="/posts/detail/a-99-2026-10-26-x">today</a>'
+        if "volleyball" in url:
+            return '<a href="/posts/detail/v-1-2026-06-05-x">old</a>'
+        raise ValueError("not_html_200")
+    monkeypatch.setattr(mod, "fetch", http)
+    summary = mod.collect(db, object())
+    assert calls == ["https://pick79.com/posts/detail/a-99-2026-10-26-x/"]
+    assert summary["newest_match_dates"] == {"basketball": "2026-10-26", "volleyball": "2026-06-05"}
+    assert summary["errors"]["volleyball:no_upcoming_match"] == 1
+
+
+def test_shared_kovo_label_is_split_by_teams():
+    from public_tipster_votes import kovo_league
+    assert kovo_league("삼성화재", "대한항공") == "KOVO남"
+    assert kovo_league("정관장", "GS칼텍스서울KIXX") == "KOVO여"
+    assert kovo_league("삼성화재", "흥국생명") == "KOVO"
