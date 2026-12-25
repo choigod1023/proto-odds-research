@@ -16,7 +16,8 @@ import { outcomeDisplayLabel } from "../lib/match-refresh-notice.js";
 import PregameRecommendation, { FeaturedPickPerformance, GamePickPerformance } from "../components/PregameRecommendation.jsx";
 import { gamePicks, savedGamePick } from "../lib/game-pick.js";
 import PairPicks from "../components/PairPicks.jsx";
-import { pairPicks } from "../lib/pair-picks.js";
+import { awaitingOdds } from "../lib/awaiting-odds.js";
+import { HOME_LEAGUES, pairPicks } from "../lib/pair-picks.js";
 import { pregameRecommendation } from "../lib/pregame-recommendation.js";
 import GameInfoModal from "../components/GameInfoModal.jsx";
 import PickProbabilities from "../components/PickProbabilities.jsx";
@@ -138,7 +139,7 @@ export default function Markets() {
   const [accuracyOpen, setAccuracyOpen] = useState(false);
   const [resultsOpen, setResultsOpen] = useState(() =>
     !globalThis.matchMedia?.("(max-width: 700px)").matches);
-  const { data: livePicks, checked: picksChecked, error: picksError, retry: retryPicks } = useMatchData(`/api/matches?scope=${allMatches ? 'all' : 'recent'}`);
+  const { data: livePicks, checked: picksChecked, error: picksError, savedAt: picksSavedAt, retry: retryPicks } = useMatchData(`/api/matches?scope=${allMatches ? 'all' : 'recent'}`);
   const { data: accuracyData, error: accuracyError, retry: retryAccuracy } = useMatchData(accuracyOpen ? '/api/matches?scope=performance' : null);
   const d = livePicks;
   const { data: liveOdds, checked: liveOddsChecked } = useLiveOdds();
@@ -194,8 +195,8 @@ export default function Markets() {
   }, [d, repricedGames, liveIndex, liveFeed?.generated_at, freezeClock]);
 
   if (picksChecked && !synchronized) return <Shell><Empty>
-    <p role="alert">경기 데이터를 불러오지 못했습니다. 서버가 응답하지 않거나 목록을 준비 중입니다.</p>
-    <button type="button" onClick={retryPicks} className="mt-3 underline">다시 시도</button>
+    <p role="alert">서버 응답이 늦어지고 있습니다. 5초마다 자동으로 다시 불러옵니다.</p>
+    <button type="button" onClick={retryPicks} className="mt-3 min-h-11 rounded-lg border border-rule px-4">지금 다시 시도</button>
   </Empty></Shell>;
   if (!synchronized) return <Shell><LoadingMatches /></Shell>;
   // 경기 원장의 생성 시각이 낡았더라도 현재 회차 배당을 방금 정상 수집했다면 화면
@@ -211,8 +212,17 @@ export default function Markets() {
   return (
     <Shell>
       {allMatches && !picksChecked && <p role="status">과거·전체 경기 목록을 불러오는 중입니다.</p>}
-      {picksError && <p role="status">경기 목록 갱신에 실패했습니다. 마지막 정상 목록을 유지합니다. <button onClick={retryPicks}>다시 시도</button></p>}
+      {picksSavedAt && <p role="status">{kstStamp(picksSavedAt)}에 받은 목록입니다. 새 목록을 불러오고 있습니다.</p>}
+      {picksError && !picksSavedAt && <p role="status">경기 목록 갱신에 실패했습니다. 마지막 정상 목록을 유지합니다. <button onClick={retryPicks}>다시 시도</button></p>}
       {livePicks?.view?.day && livePicks.view.day !== new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Seoul'}).format(new Date()) && <p role="status">날짜 변경 후 목록 갱신 대기 중입니다. {livePicks.view.day}에 준비한 마지막 정상 목록이며 새 경기가 아직 빠져 있을 수 있습니다.</p>}
+      <nav className="section-nav page-jump" aria-label="이 화면에서 이동">
+        <a href="#picks">추천</a><a href="#match-results">경기 목록</a>
+        <a href="#results" onClick={() => setResultsOpen(true)}>성적</a>
+        {liveOdds?.generated_at && <small>배당 {kstStamp(liveOdds.generated_at).slice(5)} 갱신</small>}
+      </nav>
+      <section id="match-list"><GameList data={synchronized} grades={grades} caps={grades?.odds_caps}
+        stale={stale} today={liveToday} marketOdds={liveOdds} liveGeneratedAt={liveFeed?.generated_at} liveGames={liveFeed?.games} liveChecked={liveChecked} onRefreshList={retryPicks} onRequestAll={() => setAllMatches(true)} /></section>
+      <section id="results" aria-label="성적">
       <details className="match-results-disclosure" open={resultsOpen}
         onToggle={(event) => setResultsOpen(event.currentTarget.open)}>
         <summary><span>최근 추천 결과와 성적</span><span className="match-results-chevron" aria-hidden="true" /></summary>
@@ -231,8 +241,7 @@ export default function Markets() {
       <details className="overall-accuracy-secondary" onToggle={event => setAccuracyOpen(event.currentTarget.open)}><summary>전체 사전 픽 성적 보기</summary>
         {accuracyOpen && (accuracyData ? <OverallAccuracy data={accuracyData} /> : <p role="status">{accuracyError ? '성적을 불러오지 못했습니다.' : '전체 성적을 불러오는 중입니다.'}{accuracyError && <button onClick={retryAccuracy}>다시 시도</button>}</p>)}
       </details>
-      <section id="match-list"><GameList data={synchronized} grades={grades} caps={grades?.odds_caps}
-        stale={stale} today={liveToday} marketOdds={liveOdds} liveGeneratedAt={liveFeed?.generated_at} liveChecked={liveChecked} onRefreshList={retryPicks} onRequestAll={() => setAllMatches(true)} /></section>
+      </section>
     </Shell>
   );
 }
@@ -351,7 +360,7 @@ const STATUS = [
   ["finished", "종료"], ["pending", "상태 확인 중"], ["unlinked", "원천 회차 미연결"],
 ];
 
-export function GameList({ data, grades, caps, stale, today, marketOdds, liveGeneratedAt, liveChecked = false, onRequestAll, onRefreshList }) {
+export function GameList({ data, grades, caps, stale, today, marketOdds, liveGeneratedAt, liveGames, liveChecked = false, onRequestAll, onRefreshList }) {
   const [openedGame, setOpenedGame] = useState(null);
   const detailPath = openedGame?._detail_key && data.view?.revision
     ? `/api/match-detail?key=${encodeURIComponent(openedGame._detail_key)}&revision=${encodeURIComponent(data.view.revision)}` : null;
@@ -368,9 +377,14 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
   const [favorites, setFavorites] = useState(readFavorites);
   const [storageNotice, setStorageNotice] = useState("");
   const [selections, setSelections] = useState([]);
-  const [openLeague, setOpenLeague] = useState(null);
+  const [leagueToggles, setLeagueToggles] = useState({});
   const [reviewOpen, setReviewOpen] = useState(false);
   const [notice, setNotice] = useState("");
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(""), 5000);
+    return () => clearTimeout(timer);
+  }, [notice]);
   const toggleFavorite = (key) => {
     const next = favorites.includes(key) ? favorites.filter((value) => value !== key) : [...favorites, key];
     setFavorites(next);
@@ -384,7 +398,7 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
   }, []);
   const selectOption = (game, option) => {
     setSelections((items) => addSelection(items, game, option));
-    setNotice("내 선택 목록에 담았습니다. 목록 확인 후 기록으로 저장하세요.");
+    setNotice("");
     setOpenedGame(null);
   };
   // ⚠️ 날짜 기본값은 **오늘**이다. 전체로 두면 목록이 미래 경기로 뒤덮인다 —
@@ -561,6 +575,8 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
   // A linked fixture can still be pending; retain that uncertainty in the count.
   const statusUnknownCount = missingCandidates.filter(g => !g.linkedGame ||
     gamePhase(g.linkedGame, g.linkedGame._liveState, clock) === "pending").length;
+  const awaiting = ["today", "tomorrow"].includes(f.dt) && !(f.st || f.fav || f.rec || f.lg || f.mk || f.rd || f.q.trim() || cap)
+    ? awaitingOdds(liveGames, [...pool, ...unlinkedPool], kstMMDD(f.dt === "today" ? 0 : 1, clock), clock, f.sp) : [];
   const missingFixtures = !f.st || f.st === "unlinked" ? missingCandidates : [];
   const filteredGames = games.filter((game) => matchesGameMarketFilters(game, f.mk, cap));
   const leagueGroups = [];
@@ -570,7 +586,10 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
     if (!group) { group = { key, sport: game.sport, league: game.league || "기타 리그", games: [] }; leagueGroups.push(group); }
     group.games.push(game);
   }
-  useEffect(() => { setOpenLeague(null); }, [f, cap]);
+  // 진행 중인 경기가 있는 리그, 국내와 아시아 리그 순서로 먼저 보여 준다.
+  const leagueRank = (group) => (group.games.some((game) => gamePhase(game) === "live") ? 0 : 2) + (HOME_LEAGUES.has(group.league) ? 0 : 1);
+  leagueGroups.sort((a, b) => leagueRank(a) - leagueRank(b));
+  useEffect(() => { setLeagueToggles({}); }, [f, cap]);
   const renderLeagueGames = (leagueGames) => {
   const rows = [];
   let cur = null, n = 0;
@@ -591,9 +610,9 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
       // 필터를 걸어야만 구분되면 목록을 훑는 사람에게는 없는 기능이다.
       const tag = isOvernightGame(g, clock) ? "전날 시작 · 계속 추적" : dayTag(g.date);
       rows.push(
-        <div key={`h${key}${n}`} className="mt-[18px] mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold tracking-[.03em] text-ink3">
+        <div key={`h${key}${n}`} className="mt-[18px] mb-1.5 flex items-center gap-1.5 text-[12px] font-semibold tracking-[.03em] text-ink3">
           {tag && (
-            <span className={`rounded-[4px] px-[5px] py-[2px] text-[10px] ${
+            <span className={`rounded-[4px] px-[5px] py-[2px] text-[12px] ${
               tag === "오늘" ? "bg-ink text-paper" : "border border-rule text-ink2"}`}>
               {tag}
             </span>
@@ -612,6 +631,7 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
     return rows;
   };
 
+  const detailFilterCount = [f.fav, f.rec, f.st, f.lg, f.mk, f.rd, cap].filter(Boolean).length;
   const capRow = cap ? (caps || []).find((c) => c.cap === cap) : null;
   return (
     <>
@@ -629,12 +649,6 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
           highlightedToday={modalSelection.membership?.recommended === true}
           selections={selections} onSaveBet={selectOption} />
       </GameInfoModal>}
-      <div className="mb-4 grid gap-3 sm:grid-cols-2">
-        {choiceCards.map(({ arm, ...card }) => <Choice key={arm} {...card} pickState={pickState} onSelect={selectPick} />)}
-      </div>
-      <PairPicks groups={pairGroups} onSelect={selectOption}
-        isSelected={(game, option) => selections.some((item) => item.key === selectionKey(game, option))} />
-      <MarketCandidates rows={marketCandidates} pickState={pickState} onSelect={selectPick} />
       {stale && (
         <div className="mb-5 rounded-lg border border-amber-300 bg-amber-50 px-5 py-4 text-amber-950">
           <b className="text-[15px]">데이터 갱신이 지연되고 있습니다</b>
@@ -655,6 +669,15 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
           {Number.isFinite(liveObserved) && <small>마지막 수집: {new Date(liveObserved).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })} (KST)</small>}
         </div>
       )}
+      <section id="picks" aria-label="추천">
+        <PairPicks groups={pairGroups} onSelect={selectOption}
+          isSelected={(game, option) => selections.some((item) => item.key === selectionKey(game, option))} />
+        <div className="mb-3 grid gap-3 sm:grid-cols-2">
+          {choiceCards.map(({ arm, ...card }) => <Choice key={arm} {...card} pickState={pickState} onSelect={selectPick} />)}
+        </div>
+        <MarketCandidates rows={marketCandidates} pickState={pickState} onSelect={selectPick} />
+        <p className="mt-0 mb-4 text-[13px] text-ink3">프로토 마진을 넘는 우위를 입증한 모델은 없습니다. 추천은 손실을 줄이는 쪽을 고른 것입니다</p>
+      </section>
       <div className="filter-shell">
         <div className="sport-switch" aria-label="종목 필터">{SPORTS.map(([value, label]) =>
           <button type="button" key={label} aria-pressed={f.sp === value} onClick={() => setF({ ...f, sp: value, lg: "" })}>{label}</button>)}</div>
@@ -670,6 +693,8 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
               onChange={(e) => setF({ ...f, q: e.target.value })} />
           </div>
         </div>
+        <details className="advanced-filters">
+          <summary><span>상세 조건{detailFilterCount > 0 ? ` · ${detailFilterCount}개 적용 중` : ""}</span><small>즐겨찾기 · 리그 · 마켓 · 회차 · 배당</small></summary>
         <div className="favorite-filter-row"><button type="button" className="favorite-filter" aria-pressed={f.fav} onClick={() => setF({ ...f, fav: !f.fav })}>☆ 즐겨찾기만</button>
           <button type="button" className="favorite-filter" aria-pressed={f.rec} onClick={() => setF({ ...f, rec: !f.rec })}>덜 잃는 선택만 보기</button>
           </div>
@@ -681,8 +706,6 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
           })}</div> : <p>등록한 즐겨찾기가 없습니다. 경기 상세에서 팀이나 리그를 선택하세요.</p>}
           {storageNotice && <p role="status">{storageNotice}</p>}
         </details>
-        <details className="advanced-filters">
-          <summary><span>상세 조건</span><small>상태 · 리그 · 마켓 · 회차 · 배당 기준</small></summary>
           <div className="filter-grid">
             <label>상태
               <select className="filter-select" value={f.st} onChange={(e) => setF({ ...f, st: e.target.value })}>
@@ -714,29 +737,27 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
           <button type="button" aria-pressed={f.st === "pending"} onClick={() => selectPhase("pending")}>상태 확인 중 {phaseCounts.pending || 0}</button>
           <button type="button" aria-pressed={f.st === "upcoming"} onClick={() => selectPhase("upcoming")}>예정 {phaseCounts.upcoming || 0}</button>
           <button type="button" aria-pressed={f.st === "finished"} onClick={() => selectPhase("finished")}>종료 {phaseCounts.finished || 0}</button>
-          <button type="button" aria-pressed={f.st === "unlinked"} onClick={() => selectPhase("unlinked")}>원천 회차 미연결 {missingCandidates.length}건 · 다른 회차 연결 {linkedMissingCount}건 · 상태 확인 필요 {statusUnknownCount}건</button>
+          {(missingCandidates.length > 0 || f.st === "unlinked") && <button type="button" aria-pressed={f.st === "unlinked"} onClick={() => selectPhase("unlinked")}>원천 회차 미연결 {missingCandidates.length}건 · 다른 회차 연결 {linkedMissingCount}건 · 상태 확인 필요 {statusUnknownCount}건</button>}
           <button type="button" aria-pressed={!f.st} onClick={() => selectPhase("")}>전체 항목 {Object.values(phaseCounts).reduce((sum, count) => sum + count, 0) + missingCandidates.length}건</button>
         </div>
       </div>
-
-
-      <details className="recommendation-overview"><summary>과거 관심 픽과 사전 기록 보기</summary>
-
-        <TodayPicksBoard games={[...(data.live || []), ...(data.past || [])]} today={today} currentToday={alignedToday} now={clock} onOpenGame={setOpenedGame} />
-      </details>
-
       <div className="league-list" aria-label="리그별 경기">
-        <p className="league-list-hint">픽은 승패, 핸디캡, 언더오버 가운데 배당 기준 적중확률이 가장 높은 쪽입니다. 농구와 배구는 배당이 너무 낮지 않게 1.4배 이상에서 먼저 고릅니다. 2024~2026년 재현은 적중 63.9%, 수익률 −10.3%로, 승패만 고를 때(56.7%, −12.2%)보다 나았지만 여전히 평균 손실입니다.</p>
+        <details className="pick-method"><summary>픽을 고르는 기준</summary><p>픽은 승패, 핸디캡, 언더오버 가운데 배당 기준 적중확률이 가장 높은 쪽입니다. 농구와 배구는 배당이 너무 낮지 않게 1.4배 이상에서 먼저 고릅니다. 2024~2026년 재현은 적중 63.9%, 수익률 −10.3%로, 승패만 고를 때(56.7%, −12.2%)보다 나았지만 여전히 평균 손실입니다.</p></details>
         <p className="league-list-hint" role="status">{leagueGroups.length}개 리그 · {filteredGames.length}경기{missingFixtures.length ? ` · 미연결 경기 ${missingFixtures.length}건 별도` : ""} </p>
+        {awaiting.length > 0 && <div className="awaiting-odds" role="status">
+          <b>아직 프로토 배당이 없는 국내·아시아 경기 {awaiting.length}건</b>
+          <ul>{awaiting.map((game) => <li key={[game.league, game.time, game.home].join("|")}>{game.time} · {game.league} · {game.home} vs {game.away}</li>)}</ul>
+          <small>배당이 나오면 목록과 추천에 자동으로 추가됩니다.</small>
+        </div>}
         {leagueGroups.map((group, index) => {
-          const open = openLeague === group.key || (openLeague === null && index === 0);
+          const open = leagueToggles[group.key] ?? (index === 0 || (HOME_LEAGUES.has(group.league) && index < 3));
           const liveCount = group.games.filter((game) => gamePhase(game) === "live").length;
           const lossChoiceCount = group.games.filter(inLossChoice).length;
           const sportName = SPORTS.find(([value]) => value === group.sport)?.[1] || group.sport;
           return <section className={"league-group" + (open ? " is-open" : "")} key={group.key}>
             <h3><button type="button" className="league-heading" aria-expanded={open}
               aria-controls={"league-games-" + index} onClick={(event) => {
-                setOpenLeague(open ? "" : group.key);
+                setLeagueToggles((current) => ({ ...current, [group.key]: !open }));
                 const target = event.currentTarget;
                 requestAnimationFrame(() => target.scrollIntoView({ block: "nearest", behavior: "auto" }));
               }}>
@@ -761,9 +782,15 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
           <button className="empty-reset" onClick={() => { setF({ st: "", lg: "", mk: "", rd: "", q: "", dt: "today", sp: "", fav: false, rec: false }); setCap(0); }}>전체 경기로 돌아가기</button>
         </Empty>}
       </div>
-      {notice && <p className="selection-notice" role="status">{notice} <a href="dashboard.html">내 기록 →</a></p>}
-      {selections.length > 0 && <div className="selection-dock"><span><b>✓ 내 선택 {selections.length}</b><small>아직 기록에 저장되지 않았습니다</small></span>
-        <button type="button" onClick={() => setReviewOpen(true)}>목록 확인 →</button></div>}
+      <details className="recommendation-overview"><summary>과거 관심 픽과 사전 기록 보기</summary>
+
+        <TodayPicksBoard games={[...(data.live || []), ...(data.past || [])]} today={today} currentToday={alignedToday} now={clock} onOpenGame={setOpenedGame} />
+      </details>
+      {(notice || selections.length > 0) && <div className="selection-float">
+        {notice && <p className="selection-notice" role="status">{notice} <a href="dashboard.html">내 기록 →</a></p>}
+        {selections.length > 0 && <div className="selection-dock"><span><b>✓ 내 선택 {selections.length}</b><small>아직 기록에 저장되지 않았습니다</small></span>
+          <button type="button" onClick={() => setReviewOpen(true)}>목록 확인 →</button></div>}
+      </div>}
       {reviewOpen && !betDraft && <SelectionReview items={selections} onClose={() => setReviewOpen(false)}
         onRemove={(key) => setSelections((items) => items.filter((item) => item.key !== key))}
         onSave={(item) => { setReviewOpen(false); setBetDraft(item); }} />}
@@ -931,18 +958,23 @@ export function ChoiceRecord({ record }) {
 }
 
 export function Choice({ title, note, choice, record, reason, pickState, onSelect }) {
-  return <section className="grid content-start gap-2 rounded border border-rule p-4 text-[13px]" aria-label={title}>
+  return <section className="grid content-start gap-2 rounded-lg border border-rule bg-panel px-4 pt-4 pb-1 text-[13px]" aria-label={title}>
     <h2 className="m-0 text-[16px] font-semibold">{title} · {choice ? choice.legs === 1 ? "한경기구매" : "2폴" : "패스"}</h2>
-    <p className="m-0 text-ink3">{note}. 프로토 마진을 넘는 우위를 입증한 모델은 없습니다</p>
     {!choice && reason && <p className="m-0" role="status">{reason}</p>}
-    {choice?.market_hit_prob > 0 && <p className="tnum m-0 font-semibold">시장 기준 적중확률 {hitText(choice.market_hit_prob)}</p>}
-    {choice && choice.picks.map((p) => <p key={p.event_key} className="tnum m-0">
-      {p.round}회차 {p.game_no} · {p.match} · {p.market} {p.market_label} {p.sel} · {odds(p.odds)}배
-      <span className="block text-ink3">{p.historical_source === "market_bins" && p.market + " "}{p.bin}배 구간 과거 평균 {lossText(p.historical_roi)}</span>
+    {choice && choice.picks.map((p) => <div key={p.event_key} className="pick-line">
+      <p className="tnum m-0">
+        <b className="block text-[14px]">{p.match}</b>
+        <span className="block">{p.market} {p.market_label} {p.sel} · {odds(p.odds)}배</span>
+        <span className="block text-ink3">{p.round}회차 {p.game_no}{p.date ? ` · ${p.date}` : ""} · {p.historical_source === "market_bins" && p.market + " "}{p.bin}배 구간 과거 평균 {lossText(p.historical_roi)}</span>
+      </p>
       <PickButton pick={p} pickState={pickState} onSelect={onSelect} />
-    </p>)}
+    </div>)}
+    {choice?.market_hit_prob > 0 && <p className="tnum m-0 font-semibold">시장 기준 적중확률 {hitText(choice.market_hit_prob)}</p>}
     {choice?.legs === 2 && <p className="tnum m-0">합산 {odds(choice.actual_odds)}배 · 과거 환급률 기준 추정 {lossText(choice.historical_expected_roi)}</p>}
-    <ChoiceRecord record={record} />
+    <details className="pick-more"><summary>고르는 기준과 실제 성적</summary>
+      <p className="mt-0 mb-2 text-ink3">{note}</p>
+      <ChoiceRecord record={record} />
+    </details>
   </section>;
 }
 
@@ -1049,6 +1081,8 @@ export function Game({ g: source, opts, wait, grades, lv, stale, generatedAt, ye
   const oddsGrade = !locked && recommendation ? gradeOf(grades, recommendation.price) : pick?.g;
   const pass = pick && !mainPick && isPassRecommendation((locked && g.prediction_record) || g.decision_snapshot, started);
   const pickPrice = Number(pick?.o?.배당);
+  // 오른쪽 추천 칸과 같은 픽을 왼쪽에 한 번 더 적지 않는다.
+  const pickInChip = Boolean(mainPick) && phase === "upcoming" && !disruption && !liveClosed && !wait;
   const Row = "button";
   const Surface = detailOnly ? "div" : Card;
   return (
@@ -1073,7 +1107,7 @@ export function Game({ g: source, opts, wait, grades, lv, stale, generatedAt, ye
         aria-haspopup={detailOnly ? undefined : "dialog"}
         aria-label={detailOnly ? undefined : `${g.home} 대 ${g.away} 경기정보 열기`}
         onClick={detailOnly ? undefined : () => onOpen?.(source)}>
-        <span className="tnum text-[11.5px] text-ink3">{hhmm(g.date)}</span>
+        <span className="tnum text-[12px] text-ink3">{hhmm(g.date)}</span>
         <span className="min-w-0 text-[13.5px] font-semibold">
           <span>
             {g.home}{" "}
@@ -1098,10 +1132,10 @@ export function Game({ g: source, opts, wait, grades, lv, stale, generatedAt, ye
         <span className="match-call-inline">
           {highlightedToday && <span className="recommendation-badge">관심 픽 · 수익성 미검증</span>}
           {selectedForGame.length > 0 && <span className="selection-badge">✓ 내 선택 {selectedForGame.map((item) => item.option.선택).join(" · ")}</span>}
-          <small>{phase === "finished" ? "예측 결과" : playing ? "실시간 경기" : mainPick ? "전 마켓 예측 픽" : pass ? "비교용 예측" : "사전 예측 픽"}</small>
+          {!pickInChip && <small>{phase === "finished" ? "예측 결과" : playing ? "실시간 경기" : mainPick ? "전 마켓 예측 픽" : pass ? "비교용 예측" : "사전 예측 픽"}</small>}
           {recommendation && <PregameRecommendation recommendation={recommendation} />}
           {recommendation && !locked && <small>시장별 사전 픽</small>}
-          <b>{phase === "finished"
+          {!pickInChip && <b>{phase === "finished"
             ? `${outcome.label}${resultHeadline ? ` · ${resultHeadline}` : ""}`
             : pick ? <>
               {pick.o.market}{pick.o.label ? ` ${pick.o.label}` : ""} {pick.o.선택}
@@ -1109,7 +1143,7 @@ export function Game({ g: source, opts, wait, grades, lv, stale, generatedAt, ye
               {mainPick && ` · 적중확률 ${pct(mainPick.probability)}`}
               {todayLabel ? ` · ${todayLabel}` : ""}
             </>
-            : marketRecommendations.length > 0 ? "승패 계열 사전 픽 없음" : forecast?.headline || fallbackForecast}</b>
+            : marketRecommendations.length > 0 ? "승패 계열 사전 픽 없음" : forecast?.headline || fallbackForecast}</b>}
           {picks.length > 0 ? <OtherPicks picks={picks.slice(1)} /> : marketRecommendations.length > 0 && <span className="grid gap-1">
             {locked && <small>보존된 시장별 기록</small>}
             {marketRecommendations.map(({item, result}) => isPassRecommendation(item, locked)
@@ -1133,7 +1167,7 @@ export function Game({ g: source, opts, wait, grades, lv, stale, generatedAt, ye
             : disruption ? <OddsChip label="상태" value={disruption.replace("경기 ", "")} />
             : phase === "finished" ? <span className="flex flex-col items-end gap-1">
                 <span className={`result-badge is-${outcome.state}`}>{outcome.label}</span>
-                {Number(outcome.record?.odds) > 1 && <small className="tnum text-[11px] text-ink3">당시 배당 {odds(outcome.record.odds)}배</small>}
+                {Number(outcome.record?.odds) > 1 && <small className="tnum text-[12px] text-ink3">당시 배당 {odds(outcome.record.odds)}배</small>}
               </span>
             : liveClosed ? <OddsChip label="판정" value="마감" />
             : wait ? <OddsChip label="배당" value={stale ? "갱신 지연" : waitText === "상태 확인 불가" ? "확인 불가" : "확인 중"} />
@@ -1233,7 +1267,7 @@ export function Game({ g: source, opts, wait, grades, lv, stale, generatedAt, ye
 
 function OptTable({ g, opts, grades, tie, pick, highlightedToday = false,
   recalculating = false, onSaveBet }) {
-  const th = "border-b border-rule2 pb-[5px] pr-2 text-left text-[11px] font-medium text-ink3";
+  const th = "border-b border-rule2 pb-[5px] pr-2 text-left text-[12px] font-medium text-ink3";
   const td = "border-b border-rule2 py-[5px] pr-2 align-baseline";
   return (
     <table className="w-full border-collapse text-[12.5px]">
@@ -1271,7 +1305,7 @@ function OptTable({ g, opts, grades, tie, pick, highlightedToday = false,
                   구분이 안 되면 "왜 아까랑 다르지" 가 된다. */}
               <td className={`${td} tnum text-right`}>
                 {odds(o["배당"])}
-                {o._live && <span className="ml-1 text-[9.5px] text-ink3"
+                {o._live && <span className="ml-1 text-[12px] text-ink3"
                   aria-label="실시간 배당으로 확률 재계산 완료">실시간</span>}
               </td>
               <td className={`${td} tnum text-right text-ink3`}>
@@ -1283,7 +1317,7 @@ function OptTable({ g, opts, grades, tie, pick, highlightedToday = false,
               <td className={`${td} model-col tnum text-right`}
                 title={o["AI잔차"] == null ? "구조 AI 확률이 없어 시장과의 차이를 계산하지 않습니다." : "구조 AI 확률 − 시장확률"}>
                 {recalculating ? "–" : o["AI잔차"] == null ? "–" : sgn(o["AI잔차"])}</td>
-              <td className={`${td} text-[11.5px]`}>
+              <td className={`${td} text-[12px]`}>
                 {recalculating && <span className="text-ink3">재계산 대기</span>}
                 {pick && !pick.tie && pick.o === o && (
                   <span className="font-semibold text-signal">{
@@ -1330,26 +1364,26 @@ function PitcherCard({ team, pitcher }) {
   const metrics = pitcherMetrics(pitcher);
   return (
     <div className="rounded-[7px] border border-rule2 px-2.5 py-2">
-      <div className="text-[11px] text-ink3">{team}</div>
+      <div className="text-[12px] text-ink3">{team}</div>
       {pitcher ? <>
         <div className="mt-0.5 flex flex-wrap items-baseline gap-1.5">
           <b className="text-[13px] text-ink">{pitcher.name}</b>
-          {pitcher.stats?.period && <span className="text-[10.5px] text-ink3">{pitcher.stats.period}</span>}
-          {pitcher.stats?.low_sample && <span className="rounded border border-dashed border-rule px-1 text-[9.5px] text-ink3">표본 적음</span>}
+          {pitcher.stats?.period && <span className="text-[12px] text-ink3">{pitcher.stats.period}</span>}
+          {pitcher.stats?.low_sample && <span className="rounded border border-dashed border-rule px-1 text-[12px] text-ink3">표본 적음</span>}
         </div>
         {metrics.length ? (
           <div className="mt-2 grid grid-cols-4 gap-x-2 gap-y-1.5 sm:grid-cols-8">
             {metrics.map(([label, value]) => (
               <div key={label}>
-                <div className="text-[9.5px] text-ink3">{label}</div>
+                <div className="text-[12px] text-ink3">{label}</div>
                 <div className="tnum text-[12px] font-semibold text-ink">{value}</div>
               </div>
             ))}
           </div>
-        ) : <p className="mt-1 text-[11px] text-ink3">선발 이름은 확인됐지만 개인 지표 자료는 아직 없다.</p>}
-        {pitcher.stats?.fip_approx && <div className="mt-1 text-[9.5px] text-ink3">* FIP는 사구 자료가 없어 사구를 제외한 근사치다.</div>}
-        {pitcher.stats_source && <div className="mt-1.5 text-[10px] text-ink3">{pitcher.stats_source}</div>}
-      </> : <p className="mt-1 text-[11.5px] text-ink3">아직 선발이 발표되지 않았다.</p>}
+        ) : <p className="mt-1 text-[12px] text-ink3">선발 이름은 확인됐지만 개인 지표 자료는 아직 없다.</p>}
+        {pitcher.stats?.fip_approx && <div className="mt-1 text-[12px] text-ink3">* FIP는 사구 자료가 없어 사구를 제외한 근사치다.</div>}
+        {pitcher.stats_source && <div className="mt-1.5 text-[12px] text-ink3">{pitcher.stats_source}</div>}
+      </> : <p className="mt-1 text-[12px] text-ink3">아직 선발이 발표되지 않았다.</p>}
     </div>
   );
 }
@@ -1358,13 +1392,13 @@ function LineupTendency({ team, profile }) {
   if (!profile) return null;
   return (
     <div className="rounded-[7px] border border-rule2 px-2.5 py-2">
-      <div className="text-[11px] text-ink3">{team} · 과거 라인업 성향</div>
-      <div className="mt-1 text-[11.5px] leading-[1.7]">
+      <div className="text-[12px] text-ink3">{team} · 과거 라인업 성향</div>
+      <div className="mt-1 text-[12px] leading-[1.7]">
         주 포메이션 <b>{profile.formation || "자료 없음"}</b>
         {profile.churn != null && <> · 직전 경기 대비 선발 교체 평균 <b className="tnum">{profile.churn}명</b></>}
         {profile.reserve != null && <> · 비주전 선발 평균 <b className="tnum">{profile.reserve}명</b></>}
       </div>
-      <p className="mt-1 text-[10.5px] text-ink3">실제 오늘 선발 명단이 아니라 과거 {profile.n || ""}경기의 팀 성향이다.</p>
+      <p className="mt-1 text-[12px] text-ink3">실제 오늘 선발 명단이 아니라 과거 {profile.n || ""}경기의 팀 성향이다.</p>
     </div>
   );
 }
@@ -1372,13 +1406,13 @@ function LineupTendency({ team, profile }) {
 function ActualLineup({ team, players }) {
   if (!players?.length) return null;
   return <div className="rounded-[7px] border border-rule2 px-2.5 py-2">
-    <div className="text-[11px] text-ink3">{team} · 발표 라인업</div>
-    <ol className="mt-1 grid grid-cols-2 gap-x-2 text-[11px] leading-[1.7]">
+    <div className="text-[12px] text-ink3">{team} · 발표 라인업</div>
+    <ol className="mt-1 grid grid-cols-2 gap-x-2 text-[12px] leading-[1.7]">
       {players.map((p, i) => <li key={`${p.name}-${i}`} className="truncate">
         <span className="tnum mr-1 text-ink3">{p.order || i + 1}</span>
         <b className="font-medium text-ink">{p.name}</b>
-        {p.position && <span className="ml-1 text-[9.5px] text-ink3">{p.position}</span>}
-        {p.stats && <span className="ml-1 text-[9.5px] text-ink3">
+        {p.position && <span className="ml-1 text-[12px] text-ink3">{p.position}</span>}
+        {p.stats && <span className="ml-1 text-[12px] text-ink3">
           · {p.stats.apps ?? "-"}경기 {p.stats.goals ?? 0}골 {p.stats.assists ?? 0}도움
         </span>}
       </li>)}
@@ -1397,21 +1431,21 @@ function BaseballLineup({ team, players, referenceDate, lineupState }) {
   const subtitle = official ? `${referenceDate ? `${referenceDate.replaceAll("-", ".")} · ` : ""}오늘 공식 선발 타순`
     : (referenceDate ? `${referenceDate.replaceAll("-", ".")} 공식 선발 타순 기준 예상` : "예상 라인업");
   return <div className="rounded-[7px] border border-rule2 px-2.5 py-2">
-    <div className="text-[11px] text-ink3">{team} · {subtitle}</div>
+    <div className="text-[12px] text-ink3">{team} · {subtitle}</div>
     <ol className="mt-1 space-y-1.5">
       {players.map((p, i) => {
         const stats = p.stats || null;
         const last = p.last_game || null;
-        return <li key={`${p.player_id || p.name}-${i}`} className="text-[11px] leading-[1.45]">
+        return <li key={`${p.player_id || p.name}-${i}`} className="text-[12px] leading-[1.45]">
           <div className="flex items-baseline gap-1">
             <span className="tnum w-3 text-ink3">{p.order || i + 1}</span>
             {p.profile_url ? <a href={p.profile_url} target="_blank" rel="noreferrer" className="font-medium text-ink underline decoration-rule2 underline-offset-2 hover:decoration-ink">{p.name}</a> : <b className="font-medium text-ink">{p.name}</b>}
-            {p.position && <span className="text-[9.5px] text-ink3">{p.position}</span>}
+            {p.position && <span className="text-[12px] text-ink3">{p.position}</span>}
           </div>
-          {stats && <div className="tnum ml-4 text-[9.5px] text-ink3">
+          {stats && <div className="tnum ml-4 text-[12px] text-ink3">
             시즌 타율 {formatBaseballRate(stats.avg)} · {stats.home_runs ?? 0}홈런 · {stats.rbi ?? 0}타점 · OPS {formatBaseballRate(stats.ops)}
           </div>}
-          {!official && last && <div className="tnum ml-4 text-[9.5px] text-ink3">
+          {!official && last && <div className="tnum ml-4 text-[12px] text-ink3">
             기준 경기 {last.at_bats ?? "-"}타수 {last.hits ?? "-"}안타 · {last.rbi ?? 0}타점
           </div>}
         </li>;
@@ -1423,14 +1457,14 @@ function BaseballLineup({ team, players, referenceDate, lineupState }) {
 function FootballKeyPlayers({ team, players }) {
   if (!players?.length) return null;
   return <div className="rounded-[7px] border border-rule2 px-2.5 py-2">
-    <div className="text-[11px] text-ink3">{team} · 현재 시즌 핵심 선수</div>
+    <div className="text-[12px] text-ink3">{team} · 현재 시즌 핵심 선수</div>
     <ul className="mt-1 space-y-1.5">
-      {players.slice(0, 5).map((p, i) => <li key={`${p.player_id || p.name}-${i}`} className="text-[11px]">
+      {players.slice(0, 5).map((p, i) => <li key={`${p.player_id || p.name}-${i}`} className="text-[12px]">
         <div className="flex items-baseline gap-1">
           <b className="text-ink">{p.name}</b>
-          {p.position && <span className="text-[9.5px] text-ink3">{p.position}</span>}
+          {p.position && <span className="text-[12px] text-ink3">{p.position}</span>}
         </div>
-        <div className="tnum text-[10px] text-ink3">
+        <div className="tnum text-[12px] text-ink3">
           {p.apps != null && <span>{p.apps}경기</span>}
           {p.starts != null && <span> · 선발 {p.starts}</span>}
           {p.goals != null && <span> · {p.goals}골</span>}
@@ -1440,44 +1474,44 @@ function FootballKeyPlayers({ team, players }) {
         </div>
       </li>)}
     </ul>
-    <p className="mt-1.5 text-[9.5px] text-ink3">실제 오늘 선발이 아니라 공식 시즌 기록의 공격 기여 상위 선수다.</p>
+    <p className="mt-1.5 text-[12px] text-ink3">실제 오늘 선발이 아니라 공식 시즌 기록의 공격 기여 상위 선수다.</p>
   </div>;
 }
 
 function CourtRoster({ team, players }) {
   return <div className="rounded-[7px] border border-rule2 px-2.5 py-2">
-    <div className="text-[11px] text-ink3">{team} · 등록/최근 대표 명단</div>
-    {players?.length ? <ul className="mt-1 grid grid-cols-2 gap-x-2 text-[11px] leading-[1.7]">
+    <div className="text-[12px] text-ink3">{team} · 등록/최근 대표 명단</div>
+    {players?.length ? <ul className="mt-1 grid grid-cols-2 gap-x-2 text-[12px] leading-[1.7]">
       {players.map((p, i) => <li key={`${p.player_id || p.name}-${i}`} className="truncate">
         {p.number != null && p.number !== "" && <span className="tnum mr-1 text-ink3">#{p.number}</span>}
         <b className="font-medium text-ink">{p.name}</b>
-        {p.position && <span className="ml-1 text-[9.5px] text-ink3">{p.position}</span>}
-        {p.club && <span className="ml-1 text-[9.5px] text-ink3">· {p.club}</span>}
+        {p.position && <span className="ml-1 text-[12px] text-ink3">{p.position}</span>}
+        {p.club && <span className="ml-1 text-[12px] text-ink3">· {p.club}</span>}
       </li>)}
-    </ul> : <p className="mt-1 text-[11px] text-ink3">이 팀의 최종 명단은 아직 공개되지 않았다.</p>}
+    </ul> : <p className="mt-1 text-[12px] text-ink3">이 팀의 최종 명단은 아직 공개되지 않았다.</p>}
   </div>;
 }
 
 function CourtKeyPlayers({ team, players, sport }) {
   return <div className="rounded-[7px] border border-rule2 px-2.5 py-2">
-    <div className="text-[11px] text-ink3">{team} · 공식 기록 상위 선수</div>
+    <div className="text-[12px] text-ink3">{team} · 공식 기록 상위 선수</div>
     {players?.length ? <ul className="mt-1 space-y-1.5">
       {players.slice(0, 5).map((p, i) => {
         const metrics = sport === "bk"
           ? [["경기", p.games], ["득점", p.points], ["리바운드", p.rebounds], ["도움", p.assists], ["효율", p.efficiency], ["3P%", p.three_pct]]
           : [["순위", p.rank], ["득점", p.points], ["공격", p.attacks], ["블로킹", p.blocks], ["서브", p.serves], ["공격%", p.attack_pct]];
-        return <li key={`${p.player_id || p.name}-${i}`} className="text-[11px]">
+        return <li key={`${p.player_id || p.name}-${i}`} className="text-[12px]">
           <div className="flex items-baseline gap-1">
             <b className="text-ink">{p.name}</b>
-            {p.position && <span className="text-[9.5px] text-ink3">{p.position}</span>}
+            {p.position && <span className="text-[12px] text-ink3">{p.position}</span>}
           </div>
-          <div className="tnum text-[10px] text-ink3">
+          <div className="tnum text-[12px] text-ink3">
             {metrics.filter(([, value]) => value != null).map(([label, value], j) =>
               <span key={label}>{j ? " · " : ""}{label} {value}</span>)}
           </div>
         </li>;
       })}
-    </ul> : <p className="mt-1 text-[11px] text-ink3">이 팀의 선수 기록 자료가 아직 연결되지 않았다.</p>}
+    </ul> : <p className="mt-1 text-[12px] text-ink3">이 팀의 선수 기록 자료가 아직 연결되지 않았다.</p>}
   </div>;
 }
 
@@ -1488,28 +1522,28 @@ function CourtPlayersPanel({ g }) {
   const hasRoster = !!(rosters.home?.length || rosters.away?.length);
   const hasKey = !!(key.home?.length || key.away?.length);
   return <>
-    <div className="mb-2 rounded-[7px] border border-rule2 bg-paper2 px-2.5 py-2 text-[10.5px] leading-[1.6] text-ink3">
+    <div className="mb-2 rounded-[7px] border border-rule2 bg-paper2 px-2.5 py-2 text-[12px] leading-[1.6] text-ink3">
       <b className="text-ink">{info.roster_status?.label || info.coverage?.label || "공식 선수 자료원 미연결"}</b>
       {info.roster_status?.label && info.coverage?.label && <span> · {info.coverage.label}</span>}
     </div>
     {hasRoster && <>
-      <div className="mb-1 text-[10.5px] font-semibold text-ink3">선수 명단</div>
+      <div className="mb-1 text-[12px] font-semibold text-ink3">선수 명단</div>
       <div className="grid gap-2 sm:grid-cols-2">
         <CourtRoster team={g.home} players={rosters.home} />
         <CourtRoster team={g.away} players={rosters.away} />
       </div>
     </>}
     {hasKey && <>
-      <div className="mb-1 mt-2 text-[10.5px] font-semibold text-ink3">선수 기록</div>
+      <div className="mb-1 mt-2 text-[12px] font-semibold text-ink3">선수 기록</div>
       <div className="grid gap-2 sm:grid-cols-2">
         <CourtKeyPlayers team={g.home} players={key.home} sport={g.sport} />
         <CourtKeyPlayers team={g.away} players={key.away} sport={g.sport} />
       </div>
     </>}
-    {!hasRoster && !hasKey && <p className="text-[11.5px] text-ink3">
+    {!hasRoster && !hasKey && <p className="text-[12px] text-ink3">
       {info.coverage?.label || "이 대회의 공식 선수·명단 자료 경로가 아직 연결되지 않았다."}
     </p>}
-    <p className="mt-2 text-[9.5px] leading-[1.6] text-ink3">
+    <p className="mt-2 text-[12px] leading-[1.6] text-ink3">
       등록 명단과 최근 대표 명단은 실제 당일 선발·출전 확정이나 부상 보고서가 아니다.
     </p>
   </>;
@@ -1529,9 +1563,9 @@ function PlayersPanel({ g }) {
         <PitcherCard team={g.home} pitcher={starterFor(displayGame, "home")} />
         <PitcherCard team={g.away} pitcher={starterFor(displayGame, "away")} />
       </div>
-      {g.baseball_current && <p className="mt-2 text-[10.5px] text-ink3">현재 수집 정보 · 동결된 사전 픽과 별도이며 확률 가산은 검증 전입니다.</p>}
+      {g.baseball_current && <p className="mt-2 text-[12px] text-ink3">현재 수집 정보 · 동결된 사전 픽과 별도이며 확률 가산은 검증 전입니다.</p>}
       {(lineups.home?.length || lineups.away?.length) ? <>
-        <div className="mb-1 mt-2 text-[10.5px] font-semibold text-ink3">{status.label || (projected ? "최근 공식 경기 기반 예상 타순" : "오늘 공식 선발 타순")}</div>
+        <div className="mb-1 mt-2 text-[12px] font-semibold text-ink3">{status.label || (projected ? "최근 공식 경기 기반 예상 타순" : "오늘 공식 선발 타순")}</div>
         <div className="grid gap-2 sm:grid-cols-2">
           <BaseballLineup
             team={g.home} players={lineups.home}
@@ -1542,10 +1576,10 @@ function PlayersPanel({ g }) {
             referenceDate={references.away} lineupState={sideStates.away}
           />
         </div>
-        {projected && <p className="mt-1.5 text-[9.5px] leading-[1.55] text-ink3">
+        {projected && <p className="mt-1.5 text-[12px] leading-[1.55] text-ink3">
           {status.caveat || "오늘 실제 발표 라인업이 아니며, 선발 발표 시 교체될 수 있다."}
         </p>}
-      </> : <p className="mt-2 text-[10.5px] text-ink3">{status.caveat || "타자 선발 명단의 발표·수집 상태를 확인 중입니다."}</p>}
+      </> : <p className="mt-2 text-[12px] text-ink3">{status.caveat || "타자 선발 명단의 발표·수집 상태를 확인 중입니다."}</p>}
     </>;
   }
   if (["bk", "vl"].includes(g.sport)) return <CourtPlayersPanel g={g} />;
@@ -1563,16 +1597,16 @@ function PlayersPanel({ g }) {
   const hasTendency = !!(lp.home || lp.away);
   return <>
     {hasActual ? <>
-      <div className="mb-1 text-[10.5px] font-semibold text-ink3">실제 발표 선발 명단</div>
+      <div className="mb-1 text-[12px] font-semibold text-ink3">실제 발표 선발 명단</div>
       <div className="grid gap-2 sm:grid-cols-2">
         <ActualLineup team={`${g.home}${formations.home ? ` · ${formations.home}` : ""}`} players={actual.home} />
         <ActualLineup team={`${g.away}${formations.away ? ` · ${formations.away}` : ""}`} players={actual.away} />
       </div>
-    </> : <p className="text-[11.5px] text-ink3">
+    </> : <p className="text-[12px] text-ink3">
       {info.source ? `실제 선발 명단 발표 전${expected ? ` · 통상 ${expected} 전후 확인` : ""}` : "이 리그의 선수·라인업 자료 경로가 아직 연결되지 않았다."}
     </p>}
     {hasKey && <>
-      <div className="mb-1 mt-2 text-[10.5px] font-semibold text-ink3">시즌 핵심 선수 기록</div>
+      <div className="mb-1 mt-2 text-[12px] font-semibold text-ink3">시즌 핵심 선수 기록</div>
       <div className="grid gap-2 sm:grid-cols-2">
         <FootballKeyPlayers team={g.home} players={key.home} />
         <FootballKeyPlayers team={g.away} players={key.away} />
@@ -1589,7 +1623,7 @@ function OfficialRecord({ record, sport }) {
   const wl = record.wins != null || record.losses != null
     ? `${record.wins ?? 0}승${record.draws != null ? ` ${record.draws}무` : ""} ${record.losses ?? 0}패`
     : "경기 기록 확인 중";
-  return <div className="mt-1.5 border-t border-rule2 pt-1.5 text-[10.5px] leading-[1.65] text-ink3">
+  return <div className="mt-1.5 border-t border-rule2 pt-1.5 text-[12px] leading-[1.65] text-ink3">
     공식 현재 성적 <b className="tnum text-ink">{rank}{wl}</b>
     {sport === "sc" && <>
       {record.goals_per_game != null && <span> · 평균 {record.goals_per_game}득점/{record.conceded_per_game}실점</span>}
@@ -1624,16 +1658,16 @@ function TeamFormCard({ team, form, status, record, sport }) {
   }[status] || "최근 경기 기록이 아직 제공되지 않았다.";
   return (
     <div className="rounded-[7px] border border-rule2 px-2.5 py-2">
-      <div className="text-[11px] text-ink3">{team}</div>
+      <div className="text-[12px] text-ink3">{team}</div>
       {form ? <>
         <div className="mt-0.5 text-[12px] font-semibold text-ink">{form.last10 || formLine(form)}</div>
-        <div className="mt-1 text-[11px] leading-[1.7] text-ink2">
+        <div className="mt-1 text-[12px] leading-[1.7] text-ink2">
           시즌 {form.w}승 {form.d ? `${form.d}무 ` : ""}{form.l}패
           {form.streak ? ` · ${form.streak}` : ""}
           {form.home ? ` · 홈 ${form.home}` : ""}{form.away ? ` · 원정 ${form.away}` : ""}
           {form.avg_scored != null ? ` · 평균 ${form.avg_scored}득점/${form.avg_conceded}실점` : ""}
         </div>
-      </> : <p className="mt-1 text-[11.5px] text-ink3">{missingText}</p>}
+      </> : <p className="mt-1 text-[12px] text-ink3">{missingText}</p>}
       {record && Object.keys(record).length > 0 && <OfficialRecord record={record} sport={sport} />}
     </div>
   );
@@ -1646,13 +1680,13 @@ function TeamsPanel({ g }) {
       {[['home', g.home, forms.form_home], ['away', g.away, forms.form_away]].map(([side, team, form]) =>
         <div key={side}>
           <TeamFormCard team={team} form={form} status={forms[`form_${side}_status`]} record={teamRecordFor(g, side)} sport={g.sport} />
-          {!!profiles[side]?.characteristics?.length && <div className="mt-1 rounded-[7px] border border-rule2 bg-paper2 px-2.5 py-2 text-[10.5px] leading-[1.7] text-ink2">
+          {!!profiles[side]?.characteristics?.length && <div className="mt-1 rounded-[7px] border border-rule2 bg-paper2 px-2.5 py-2 text-[12px] leading-[1.7] text-ink2">
             <b className="text-ink">{team} 특징</b> · {profiles[side].characteristics.join(" · ")}
           </div>}
         </div>)}
     </div>
-    {forms.h2h && <div className="mt-2 rounded-[7px] border border-rule2 px-2.5 py-2 text-[11.5px] text-ink2">
-      <span className="mr-1 text-[10.5px] text-ink3">맞대결</span>{forms.h2h}
+    {forms.h2h && <div className="mt-2 rounded-[7px] border border-rule2 px-2.5 py-2 text-[12px] text-ink2">
+      <span className="mr-1 text-[12px] text-ink3">맞대결</span>{forms.h2h}
     </div>}
   </>;
 }
@@ -1660,14 +1694,14 @@ function TeamsPanel({ g }) {
 function AvailabilityTeam({ team, rows, connected, emptyText }) {
   return (
     <div className="rounded-[7px] border border-rule2 px-2.5 py-2">
-      <div className="text-[11px] text-ink3">{team}</div>
+      <div className="text-[12px] text-ink3">{team}</div>
       {rows.length ? <ul className="mt-1 space-y-1">
-        {rows.map((x, i) => <li key={`${x.name}-${i}`} className="text-[11.5px]">
+        {rows.map((x, i) => <li key={`${x.name}-${i}`} className="text-[12px]">
           <b className="text-ink">{x.name}</b>
           <span className="text-ink3"> · {x.reason_label || "사유 미확인"} · {x.status || "출전 불가"}{x.position ? ` · ${x.position}` : ""}</span>
-          {x.impact_label && <span className="ml-1 rounded border border-rule px-1 text-[9.5px] text-ink3">예상 영향 {x.impact_label}</span>}
+          {x.impact_label && <span className="ml-1 rounded border border-rule px-1 text-[12px] text-ink3">예상 영향 {x.impact_label}</span>}
         </li>)}
-      </ul> : <p className="mt-1 text-[11.5px] text-ink3">
+      </ul> : <p className="mt-1 text-[12px] text-ink3">
         {connected ? (emptyText || "공식 명단에서 부상 상태로 표시된 선수가 없다.") : "부상·출전 상태 자료가 아직 연결되지 않았다."}
       </p>}
     </div>
@@ -1694,15 +1728,15 @@ function AvailabilityPanel({ g }) {
   const impact = info.availability_summary;
   const burdenLabel = (value) => value >= .6 ? "큼" : value >= .25 ? "중간" : value > 0 ? "작음" : "없음";
   return <>
-    {impact && (impact.home_burden > 0 || impact.away_burden > 0) && <div className="mb-2 rounded-[7px] border border-rule2 px-2.5 py-2 text-[11.5px] leading-[1.7] text-ink2">
+    {impact && (impact.home_burden > 0 || impact.away_burden > 0) && <div className="mb-2 rounded-[7px] border border-rule2 px-2.5 py-2 text-[12px] leading-[1.7] text-ink2">
       명단 변수 예상 영향 · <b>{g.home} {burdenLabel(impact.home_burden)}</b> · <b>{g.away} {burdenLabel(impact.away_burden)}</b>
-      <p className="mt-1 text-[10px] text-ink3">선수 비중·결장 가능성·대체 수준·출처 신뢰도를 함께 본 진단값이다. 과거 검증 전이라 승률에는 직접 더하지 않는다.</p>
+      <p className="mt-1 text-[12px] text-ink3">선수 비중·결장 가능성·대체 수준·출처 신뢰도를 함께 본 진단값이다. 과거 검증 전이라 승률에는 직접 더하지 않는다.</p>
     </div>}
     <div className="grid gap-2 sm:grid-cols-2">
       <AvailabilityTeam team={g.home} rows={unavailableFor(g, "home")} connected={connected} emptyText={emptyText} />
       <AvailabilityTeam team={g.away} rows={unavailableFor(g, "away")} connected={connected} emptyText={emptyText} />
     </div>
-    {!hasActual && <p className="mt-2 text-[10.5px] leading-[1.6] text-ink3">
+    {!hasActual && <p className="mt-2 text-[12px] leading-[1.6] text-ink3">
       {court
         ? "등록/최근 명단은 실제 당일 선발이나 부상 보고서가 아니다. 경기 직전 공식 출전 명단을 별도로 확인한다."
         : g.sport === "sc" ? "실제 선발 명단 발표 전에는 결장·벤치 여부를 단정하지 않는다."
@@ -1721,26 +1755,26 @@ function ContextEvidence({ g, pick }) {
   ].filter(([, rows]) => rows.length);
   const commentary = String(g["근거해설"] || "").trim();
   if (!direct && !sections.length && !commentary && !evidence?.limitations?.length) return null;
-  return <div className="mt-3 border-t border-rule2 pt-3 text-[11.5px] leading-[1.7] text-ink2">
+  return <div className="mt-3 border-t border-rule2 pt-3 text-[12px] leading-[1.7] text-ink2">
     {direct && <div className="rounded-[7px] border border-rule bg-panel px-3 py-2.5">
-      <div className="mb-0.5 text-[10.5px] font-semibold tracking-[.04em] text-ink3">왜 이 픽인가</div>
+      <div className="mb-0.5 text-[12px] font-semibold tracking-[.04em] text-ink3">왜 이 픽인가</div>
       <div className="text-ink">{direct}</div>
     </div>}
     {!!sections.length && <div className="mt-2 grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(210px,1fr))]">
       {sections.map(([title, rows]) => <div key={title} className="rounded-[7px] border border-rule2 px-2.5 py-2">
-        <div className="mb-1 text-[10.5px] font-semibold tracking-[.04em] text-ink3">{title}</div>
+        <div className="mb-1 text-[12px] font-semibold tracking-[.04em] text-ink3">{title}</div>
         {rows.map((row, index) => <div key={`${row.kind || title}-${index}`} className="mb-1 last:mb-0">
-          {row.text}{row.source && <span className="ml-1 text-[10px] text-ink3">({row.source})</span>}
+          {row.text}{row.source && <span className="ml-1 text-[12px] text-ink3">({row.source})</span>}
         </div>)}
       </div>)}
     </div>}
     {commentary && <div className="mt-2 rounded-[7px] border border-rule2 px-2.5 py-2">
-      <span className="mr-1.5 rounded border border-rule px-1.5 py-0.5 text-[10px] text-ink3">
+      <span className="mr-1.5 rounded border border-rule px-1.5 py-0.5 text-[12px] text-ink3">
         {commentaryMethod(g["근거해설방식"])}
       </span>
       {commentary}
     </div>}
-    {!!evidence?.limitations?.length && <div className="mt-1.5 text-[10.5px] text-ink3">
+    {!!evidence?.limitations?.length && <div className="mt-1.5 text-[12px] text-ink3">
       검증 메모 · {evidence.limitations.join(" · ")}
     </div>}
   </div>;
@@ -1752,21 +1786,21 @@ const marketTime = (value) => value ? new Date(value).toLocaleString("ko-KR", {
 
 export function RecordedMarketOffers({ offers, hasOptions = false, waiting = false }) {
   return <section aria-label="상품과 배당">
-    <p className="mb-3 text-[11.5px] leading-6 text-ink3">
+    <p className="mb-3 text-[12px] leading-6 text-ink3">
       상품별 가격의 출처와 확인 상태를 구분합니다. 현재 판매 여부와 정확한 정산 기준은 공식 발매처에서 확인하세요.
     </p>
-    {!offers.length && <p role="status" className="text-[11.5px] text-ink3">{hasOptions
+    {!offers.length && <p role="status" className="text-[12px] text-ink3">{hasOptions
       ? "상품 정보가 불완전하거나 서로 충돌해 배당 표시를 보류했습니다."
       : waiting ? "상품 자료를 확인 중입니다. 미발매인지 수집 지연인지는 확인되지 않았습니다."
         : "표시할 상품 자료가 없습니다. 미발매인지 수집 지연인지는 확인되지 않았습니다."}</p>}
     <div className="grid gap-2">
       {offers.map((offer) => <section key={offer.gameNo} className="rounded border border-rule2 px-3 py-2">
         <h4 className="m-0 text-[12px] font-semibold text-ink">{offer.gameNo} · {offer.market}{offer.label ? ` ${offer.label}` : ""}</h4>
-        <p className="my-1 text-[10.5px] text-ink3">{offer.period ? `기간 ${offer.period} · ` : ""}{offer.settlementScope ? `정산 ${offer.settlementScope}` : "정산 범위 미확인"}</p>
+        <p className="my-1 text-[12px] text-ink3">{offer.period ? `기간 ${offer.period} · ` : ""}{offer.settlementScope ? `정산 ${offer.settlementScope}` : "정산 범위 미확인"}</p>
         <ul className="m-0 list-none p-0 text-[12px]">
           {offer.selections.map((selection) => <li key={selection.name} className="py-1">
             {selection.name} <b className="tnum">{selection.odds.toFixed(2)}</b>{" · "}
-            <span className="text-[10.5px] text-ink3">{selection.provenance.kind === "ledger_pick"
+            <span className="text-[12px] text-ink3">{selection.provenance.kind === "ledger_pick"
               ? `사전 픽 원장과 일치 · 원장 기록 ${marketTime(selection.provenance.at)}`
               : selection.provenance.kind === "overlay_unverified"
                 ? `배당 자료 반영 · 이전 배당 이월 가능 · 개별 가격 관측 시각 미확인 · 원장 확인 대기 · 배당 문서 생성 ${marketTime(selection.provenance.documentGeneratedAt) || "시각 미확인"}`
@@ -1823,7 +1857,7 @@ function MatchInsight({ g, analysis, decision, opts, grades, tie, pick,
         {current === "summary" && <>
           {analysis
             ? <PredictionPanel analysis={analysis} scoreForecast={scoreForecastForView(g)} />
-            : <p className="m-0 text-[11.5px] text-ink3">{txt || "경기 자료를 확인 중입니다."}</p>}
+            : <p className="m-0 text-[12px] text-ink3">{txt || "경기 자료를 확인 중입니다."}</p>}
           <div className="mt-3 border-t border-rule2 pt-3"><TeamsPanel g={g} /></div>
         </>}
         {current === "markets" && <RecordedMarketOffers offers={offers} hasOptions={Boolean(opts?.length)} waiting={!showPrices} />}
@@ -1834,7 +1868,7 @@ function MatchInsight({ g, analysis, decision, opts, grades, tie, pick,
         {current === "evidence" && <>
           {decision
             ? <AiDecisionPath decision={decision} />
-            : <p className="m-0 text-[11.5px] text-ink3">경기 전 판정 스냅샷이 아직 없습니다.</p>}
+            : <p className="m-0 text-[12px] text-ink3">경기 전 판정 스냅샷이 아직 없습니다.</p>}
           <ContextEvidence g={g} pick={pick} />
           {showPrices && <div className="show-model mt-3 overflow-x-auto border-t border-rule2 pt-3">
             <OptTable g={g} opts={opts} grades={grades} tie={tie} pick={pick}

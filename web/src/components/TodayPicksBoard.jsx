@@ -42,17 +42,17 @@ function PickCards({ picks, now, onOpenGame }) {
               {onOpenGame && <button type="button" className="today-pick-open" aria-haspopup="dialog"
                 aria-label={`${pick.game.home} 대 ${pick.game.away} 관심 픽 경기정보 열기`}
                 onClick={() => onOpenGame(pick.game)}><span>경기정보 보기 ↗</span></button>}
-              <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-ink3">
+              <div className="flex flex-wrap items-center justify-between gap-1 text-[12px] text-ink3">
                 <span>{pick.game.league} · <time dateTime={new Date(pick.kickoff).toISOString()}>{new Date(pick.kickoff + 9 * 3600000).toISOString().slice(11, 16)}</time></span>
                 <span className={pick.phase === "live" ? "live-score-badge" : ""}>{gameStatusLabel(pick.game, pick.game._liveState, now)}</span>
               </div>
               <h3 className="my-2 break-words text-[15px] font-semibold">{pick.game.home} <span className="font-normal text-ink3">vs</span> {pick.game.away}</h3>
-              {isOvernightGame(pick.game, now) && <p className="m-0 text-[11px] text-ink3">전날 시작 · 저장된 사전 픽 계속 추적</p>}
+              {isOvernightGame(pick.game, now) && <p className="m-0 text-[12px] text-ink3">전날 시작 · 저장된 사전 픽 계속 추적</p>}
               {pick.phase === "live" && <p className="tnum my-2 text-[16px] font-bold">
                 {pick.game._liveState?.home_score ?? "—"} : {pick.game._liveState?.away_score ?? "—"}
                 <small className="ml-2 text-[12px] font-normal">{pick.game._liveState?.status_text || "진행 중"}</small>
               </p>}
-              <p className="m-0 text-[11px] text-ink3">{SOURCE_LABEL[pick.source]}</p>
+              <p className="m-0 text-[12px] text-ink3">{SOURCE_LABEL[pick.source]}</p>
               <p className="mt-1 mb-3 break-words text-[14px] font-bold">{pick.option.market}{pick.option.label ? ` ${pick.option.label}` : ""} · {pick.option.선택}</p>
               <PickProbabilities openingProbability={pick.openingProbability} estimate={pick.estimate}
                 phase={pick.phase} message={pick.estimateMessage} />

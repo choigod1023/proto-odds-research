@@ -19,8 +19,8 @@ test('an unapproved item is shown as the game pick without a pass label or a rec
       options,market_recommendations:{version:'multi-market-recommendations-v1',items:[pass]}};
     for (const detailOnly of [false, true]) {
       const html = renderToStaticMarkup(createElement(Game,{g,opts:options,wait:false,onSaveBet:()=>{},detailOnly}));
-      assert.match(html, /전 마켓 예측 픽/);
-      assert.match(html.replace(/<[^>]*>/g, ''), /언더오버 U 2\.5 ·? ?언더/);
+      assert.match(html, detailOnly ? /전 마켓 예측 픽/ : /추천 · 언더오버/);
+      assert.match(html.replace(/<[^>]*>/g, ''), /언더오버 U 2\.5 ?·? ?언더/);
       assert.doesNotMatch(html, /패스/);
       assert.doesNotMatch(html, /이 추천을 선택 목록에 담기/);
     }
