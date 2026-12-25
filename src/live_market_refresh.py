@@ -539,11 +539,12 @@ def refresh_document(document: dict, live_odds: dict, *,
                     and prior.get("status") == "withheld"
                     and prior.get("reason") == "no_eligible_pregame_votes"):
                 tipster_changed = True
-        # A fixture first recorded before the all-market pick existed needs one more
+        # A fixture recorded before this version of the all-market pick needs one more
         # revision, or its shown pick would never be frozen and graded. Stop well
         # before T-30: a later revision would withdraw the recorded prediction.
         # game_pick_version marks the attempt, so it happens at most once per fixture.
-        pick_unrecorded = (can_predict and game.get("prediction_record") and not game.get("game_pick_record")
+        pick_unrecorded = (can_predict and game.get("prediction_record")
+                           and ((game.get("game_pick_record") or {}).get("pick") or {}).get("version") != GAME_PICK_VERSION
                            and game.get("game_pick_version") != GAME_PICK_VERSION
                            and decision_clock < kickoff.replace(tzinfo=KST) - timedelta(minutes=40)
                            and choose_game_pick(game) is not None)
@@ -896,7 +897,8 @@ def refresh_once(live_odds: dict | None = None) -> int:
         attached += int(attach_game_picks(document, runtime.game_pick_records()))
         import futurepick_previews
         import newspim_previews
-        attached += newspim_previews.attach_recent(document) + futurepick_previews.attach_recent(document)
+        attached += newspim_previews.attach_recent(document) + futurepick_previews.attach_recent(
+            document, runtime.game_pick_records())
         for game in [*(document.get("live") or []), *(document.get("past") or [])]:
             market_record = market_records.get(game.get('event_id') or event_id(game))
             if market_record is not None and game.get('market_prediction_record') != market_record:

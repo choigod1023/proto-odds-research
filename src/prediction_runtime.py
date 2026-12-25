@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 
 from recommendation_policy import recorded_recommendation_fields
 from featured_pick import VERSION as FEATURED_VERSION, choose_for_ledger as choose_featured
-from game_pick import VERSION as GAME_PICK_VERSION, choose as choose_game_pick
+from game_pick import VERSIONS as GAME_PICK_VERSIONS, choose as choose_game_pick
 from prediction_ledger import AppendResult, PredictionLedger, PredictionLedgerError
 from operating_model_capture import capture as capture_model_comparison
 from score_scenarios import ScoreForecastError, forecast_from_lambdas
@@ -575,17 +575,17 @@ class PredictionRuntime:
         return results
 
     def featured_records(self, *, events=None) -> dict[str, dict[str, Any]]:
-        return self._pick_records("featured_pick", FEATURED_VERSION, events)
+        return self._pick_records("featured_pick", (FEATURED_VERSION,), events)
 
     def game_pick_records(self, *, events=None) -> dict[str, dict[str, Any]]:
-        return self._pick_records("game_pick", GAME_PICK_VERSION, events)
+        return self._pick_records("game_pick", GAME_PICK_VERSIONS, events)
 
-    def _pick_records(self, field, version, events):
+    def _pick_records(self, field, versions, events):
         settlements = self._cached_settlements()
         result = {}
         for event, prediction in self._latest_for_events(events):
             pick = (prediction.get("predictions") or {}).get(field) or {}
-            if pick.get("version") != version:
+            if pick.get("version") not in versions:
                 continue
             kickoff = datetime.fromisoformat(prediction["kickoff"])
             cutoff = kickoff - timedelta(minutes=30)

@@ -1,20 +1,23 @@
 """One pick per fixture: the likeliest full-game selection across every market.
 
-Basketball and volleyball favourites pay about 1.3, so those sports first look at
-prices of 1.4 or more; their ROI did not get worse for it, only the hit rate fell.
-Replay (2024-2026, 38,589 fixtures, one pick each): hit 63.9% and ROI -10.3%,
-against 56.7% and -12.2% when only 승패/승무패 was allowed. Still a losing bet on
-average, so records stay unapproved in recommendation_policy.
+v1 looked at prices of 1.4 or more first in basketball and volleyball. Replaying
+2024-2026 showed that floor only cost hits: volleyball 57.2% -> 72.2% and ROI -11.2%
+-> -8.1% without it, basketball 53.6% -> 67.4% with ROI unchanged. Shin's margin
+removal has the lower log loss except in basketball, which keeps the proportional one.
+All sports, 39,426 fixtures: hit 66.5%, ROI -10.1%. Still a losing bet on average, so
+records stay unapproved in recommendation_policy.
 Mirror of web/src/lib/game-pick.js.
 """
 from collections import defaultdict
 import math
 
 from bets import SEL_NAMES
+from devig import multiplicative, shin
 from recommendation_policy import recommendation_fields
 
-VERSION = "all-market-pick-v1"
-MIN_ODDS = {"bk": 1.4, "vl": 1.4}
+VERSION = "all-market-pick-v2"
+# Picks frozen under v1 are still shown and graded, but counted apart.
+VERSIONS = ("all-market-pick-v1", VERSION)
 WINNER_MARKETS = {"승패", "승무패"}
 LINE_MARKETS = {"핸디캡", "언더오버"}
 
@@ -23,7 +26,7 @@ def choose(game):
     groups = defaultdict(list)
     for row in game.get("options") or []:
         groups[str(row.get("게임번호") or "")].append(row)
-    ranked = []
+    ranked, fair = [], multiplicative if game.get("sport") == "bk" else shin
     for number, rows in groups.items():
         first = rows[0]
         market, label, line = first.get("market"), first.get("label") or "", first.get("line")
@@ -56,17 +59,18 @@ def choose(game):
             version=VERSION, **recommendation_fields(VERSION), selection_id=row["selection_id"],
             offer_id=row["offer_id"], market=market, label=label, line=line, selection=row["선택"],
             game_no=number, odds=price, settlement_rule=rule,
-            probability=1 / (price * sum(1 / value for value in prices))))
-    floor = MIN_ODDS.get(game.get("sport"), 1)
-    return min(ranked, key=lambda pick: (pick["odds"] < floor,
-                                        -pick["probability"], pick["odds"], pick["selection_id"]),
+            probability=round(fair(prices)[prices.index(price)], 9)))
+    return min(ranked, key=lambda pick: (-pick["probability"], pick["odds"], pick["selection_id"]),
                default=None)
 
 
 def attach(document, records):
     from ai_decision import event_id
     from featured_pick import _summary
-    summary = dict(_summary(list(records.values())), version=VERSION)
+    summary, *earlier = (dict(_summary([record for record in records.values()
+                                       if record["pick"]["version"] == version]), version=version)
+                         for version in reversed(VERSIONS))
+    summary["earlier"] = earlier
     changed = document.get("game_pick_performance") != summary
     document["game_pick_performance"] = summary
     for section in ("live", "past"):

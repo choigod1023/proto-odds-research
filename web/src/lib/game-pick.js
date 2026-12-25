@@ -1,12 +1,19 @@
+import { shinProbabilities } from "./live-odds.js";
 import { scheduledAt } from "./match-status.js";
 
 // Mirror of src/game_pick.py: every market's likeliest side, best one first.
-export const GAME_PICK_VERSION = "all-market-pick-v1";
-const MIN_ODDS = { bk: 1.4, vl: 1.4 };
+export const GAME_PICK_VERSIONS = ["all-market-pick-v1", "all-market-pick-v2"];
 const NAMES = {
   "승패|2": ["홈", "원정"], "승무패|3": ["홈", "무", "원정"], "언더오버|2": ["언더", "오버"],
   "핸디캡|2": ["핸디홈", "핸디원정"], "핸디캡|3": ["핸디홈", "핸디무", "핸디원정"],
 };
+
+// Basketball keeps the proportional split, which had the lower log loss there.
+function fairProbability(prices, index, sport) {
+  const p = sport === "bk" ? 1 / (prices[index] * prices.reduce((sum, value) => sum + 1 / value, 0))
+    : shinProbabilities(prices)[index];
+  return Math.round(p * 1e9) / 1e9;
+}
 
 export function gamePicks(options, sport) {
   const groups = new Map();
@@ -32,10 +39,9 @@ export function gamePicks(options, sport) {
     const price = Math.min(...prices);
     const option = rows[prices.indexOf(price)];
     if (prices.filter((value) => value === price).length !== 1 || !option.selection_id || !option.offer_id) continue;
-    ranked.push({ option, probability: 1 / (price * prices.reduce((sum, value) => sum + 1 / value, 0)) });
+    ranked.push({ option, probability: fairProbability(prices, prices.indexOf(price), sport) });
   }
-  const floor = MIN_ODDS[sport] ?? 1;
-  ranked.sort((a, b) => (a.option.배당 < floor) - (b.option.배당 < floor) || b.probability - a.probability
+  ranked.sort((a, b) => b.probability - a.probability
     || a.option.배당 - b.option.배당 || (a.option.selection_id < b.option.selection_id ? -1 : 1));
   // One line per market: the main pick, then the best remaining side of each other market.
   return ranked.filter((row, index) => ranked.findIndex((other) => other.option.market === row.option.market) === index);
@@ -45,7 +51,7 @@ export function gamePicks(options, sport) {
 export function savedGamePick(game) {
   const record = game?.game_pick_record, pick = record?.pick;
   const start = scheduledAt(game), captured = Date.parse(record?.captured_at);
-  if (pick?.version !== GAME_PICK_VERSION || !record.prediction_snapshot_id || !Number.isFinite(start)
+  if (!GAME_PICK_VERSIONS.includes(pick?.version) || !record.prediction_snapshot_id || !Number.isFinite(start)
     || Date.parse(record.kickoff) !== start || !(captured < start - 1800000) || !(pick.odds > 1)) return null;
   return { option: { market: pick.market, label: pick.label, line: pick.line, 선택: pick.selection, 배당: pick.odds,
     게임번호: pick.game_no, selection_id: pick.selection_id, offer_id: pick.offer_id, 시장확률: pick.probability },
@@ -54,4 +60,30 @@ export function savedGamePick(game) {
       captured_at: record.captured_at, kickoff: record.kickoff, market: pick.market, label: pick.label,
       selection: pick.selection, selection_id: pick.selection_id, offer_id: pick.offer_id, odds: pick.odds,
       probability: pick.probability, result: record.result?.result || "pending" } };
+}
+
+const MOVED = 0.05;
+
+/** What changed on the slip after the pick was frozen at T-30. The pick itself never moves. */
+export function lateChange(saved, latest, sport) {
+  if (!saved || !latest?.length) return null;
+  const { option } = saved;
+  const now = latest.find((row) => String(row.게임번호) === String(option.게임번호) && row.market === option.market
+    && row.선택 === option.선택);
+  if (!now) return null;
+  const next = gamePicks(latest, sport)[0];
+  const change = {
+    from: option.배당, to: now.배당,
+    moved: Math.abs(now.배당 / option.배당 - 1) >= MOVED,
+    line: (now.label || "") !== (option.label || "") ? now.label || "" : null,
+    next: next && (next.option.market !== option.market || next.option.선택 !== option.선택) ? next : null,
+  };
+  return change.moved || change.line !== null || change.next ? change : null;
+}
+
+/** Whether the outside source backs our pick on the same product. Mirror of futurepick_previews.agreement. */
+export function tipsterStance(outside, option) {
+  const sides = new Set((outside?.sides || []).filter((side) => side.market === option?.market
+    && (side.line == null || side.line === option.line)).map((side) => side.selection));
+  return sides.size !== 1 ? null : sides.has(option.선택) ? "agree" : "oppose";
 }

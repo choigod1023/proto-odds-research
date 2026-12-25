@@ -16,6 +16,7 @@ from public_tipster_votes import KST, MAX_PAGE_BYTES, fetch, fixture_key, kickof
 
 SOURCE = STREAM = "futurepick_public_pick_v1"
 INTAKE = "futurepick_public_intake"
+AGREEMENT = "tipster_agreement_v1"
 HOST = "https://future-pick.com"
 SITEMAP = f"{HOST}/sitemap.xml"
 LEAGUES = {"kbl": "KBL", "wkbl": "WKBL", "kovo": "KOVO남", "wkovo": "KOVO여"}
@@ -149,6 +150,7 @@ def attach(document, rows):
         if not found:
             continue
         value = {"publisher": "퓨처픽", "picks": list(dict.fromkeys(label(row, game) for row in found.values())),
+                 "sides": [{key: row[key] for key in ("market", "selection", "line")} for row in found.values()],
                  "url": next(iter(found.values()))["source_url"]}
         if game.get("outside_picks") != value:
             game["outside_picks"] = value
@@ -156,13 +158,48 @@ def attach(document, rows):
     return changed
 
 
-def attach_recent(document):
+def agreement(sides, pick):
+    """Whether the stated pick on the same product backs or opposes ours; None if there is none."""
+    same = {side["selection"] for side in sides or []
+            if side["market"] == pick["market"] and (side["line"] is None or side["line"] == pick["line"])}
+    return None if len(same) != 1 else "agree" if pick["selection"] in same else "oppose"
+
+
+def track_agreement(db, document, records, now=None):
+    """Keep, before kickoff, how the source stood against each frozen pick, and grade both groups."""
+    from ai_decision import event_id
+    from featured_pick import _summary
+    now = now or datetime.now(timezone.utc)
+    rows = []
+    for game in document.get("live") or []:
+        event = game.get("event_id") or event_id(game)
+        record = records.get(event)
+        stance = record and agreement((game.get("outside_picks") or {}).get("sides"), record["pick"])
+        if stance and now < datetime.fromisoformat(record["kickoff"]):
+            rows.append({"event": event, "snapshot": record["prediction_snapshot_id"], "stance": stance,
+                         "publisher": SOURCE, "observed_at": now.isoformat()})
+    if rows:
+        db.append_events(AGREEMENT, rows, identity_keys=("event", "snapshot", "stance"))
+    stances = {}
+    for row in db.iter_events(AGREEMENT):
+        if (records.get(row["event"]) or {}).get("prediction_snapshot_id") == row["snapshot"]:
+            stances[row["event"]] = row["stance"]
+    summary = {name: _summary([records[event] for event, stance in stances.items() if stance == name])
+               for name in ("agree", "oppose")}
+    changed = document.get("tipster_agreement_performance") != summary
+    document["tipster_agreement_performance"] = summary
+    return int(changed)
+
+
+def attach_recent(document, records=None):
     """Fail-open: a missing or unreadable reference never holds back recommendations."""
     from runtime_db import RuntimeDatabase, database_enabled
     if not database_enabled():
         return 0
     try:
         since = (datetime.now(timezone.utc) - timedelta(days=4)).isoformat()
-        return attach(document, list(RuntimeDatabase().iter_events(STREAM, since=since)))
+        db = RuntimeDatabase()
+        changed = attach(document, list(db.iter_events(STREAM, since=since)))
+        return changed + (track_agreement(db, document, records) if records is not None else 0)
     except (OSError, ValueError, TypeError, KeyError, sqlite3.Error):
         return 0

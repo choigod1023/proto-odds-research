@@ -9,7 +9,7 @@ import SelectionReview from "../components/SelectionReview.jsx";
 import { FAVORITES_KEY, SPORTS, readFavorites, isFavoriteGame, addSelection, selectionKey } from "../lib/explorer-preferences.js";
 import { matchEvidence } from "../lib/match-evidence.js";
 import PredictionPanel from "../components/PredictionPanel.jsx";
-import TodayPicksBoard from "../components/TodayPicksBoard.jsx";
+import PickNotes from "../components/PickNotes.jsx";
 import MatchDetailHeader from "../components/MatchDetailHeader.jsx";
 import MatchUpdateNotice from "../components/MatchUpdateNotice.jsx";
 import { outcomeDisplayLabel } from "../lib/match-refresh-notice.js";
@@ -169,7 +169,7 @@ export default function Markets() {
   // A score refresh must not recalculate every market probability.
   const repricedGames = useMemo(() => new Map(
     [...(d?.live || []), ...(d?.past || [])]
-      .filter((game) => !decisionFrozen(game))
+      .filter((game) => !decisionFrozen(game) || scheduledAt(game) > Date.now())
       .map((game) => [game, repriceGameOdds(game, liveOdds?.odds?.[String(game.round)],
         liveOdds?.generated_at || null, liveOdds?.markets?.[String(game.round)])]),
   ), [d, liveOdds]);
@@ -186,7 +186,7 @@ export default function Markets() {
       // 저장 파일에 과거의 재계산 표식이 남아 있어도 T-30 이후에는 사전 결정을
       // 그대로 고정한다. 라이브 중 "재계산 대기"로 되돌아가면 안 된다.
       const frozenGame = frozen
-        ? { ...repriced, _decisionFrozen: true, _liveOddsChanged: false }
+        ? { ...repriced, _decisionFrozen: true, _liveOddsChanged: false, _lateOptions: repricedGames.get(game)?.options }
         : repriced;
       return liveState ? { ...frozenGame, _liveState: liveState, _liveStarted: true,
         _liveFeedAt: liveFeed?.generated_at || null } : frozenGame;
@@ -515,8 +515,6 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
     const offer = offerFor(pick);
     if (offer) selectOption(offer.game, offer.option);
   };
-  const marketCandidates = choicesFresh
-    ? currentMarketCandidates(activeToday.market_candidates, offerGames, choiceNow) : [];
   const pairGroups = stale || isDataStale(marketOdds?.generated_at) ? null
     : pairPicks(pool, marketOdds.markets, choiceNow);
   const inLossChoice = (game) => Boolean(loss && loss.picks.some((pick) => matchesLossOffer(game, pick)));
@@ -675,7 +673,6 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
         <div className="mb-3 grid gap-3 sm:grid-cols-2">
           {choiceCards.map(({ arm, ...card }) => <Choice key={arm} {...card} pickState={pickState} onSelect={selectPick} />)}
         </div>
-        <MarketCandidates rows={marketCandidates} pickState={pickState} onSelect={selectPick} />
         <p className="mt-0 mb-4 text-[13px] text-ink3">프로토 마진을 넘는 우위를 입증한 모델은 없습니다. 추천은 손실을 줄이는 쪽을 고른 것입니다</p>
       </section>
       <div className="filter-shell">
@@ -742,7 +739,7 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
         </div>
       </div>
       <div className="league-list" aria-label="리그별 경기">
-        <details className="pick-method"><summary>픽을 고르는 기준</summary><p>픽은 승패, 핸디캡, 언더오버 가운데 배당 기준 적중확률이 가장 높은 쪽입니다. 농구와 배구는 배당이 너무 낮지 않게 1.4배 이상에서 먼저 고릅니다. 2024~2026년 재현은 적중 63.9%, 수익률 −10.3%로, 승패만 고를 때(56.7%, −12.2%)보다 나았지만 여전히 평균 손실입니다.</p></details>
+        <details className="pick-method"><summary>픽을 고르는 기준</summary><p>픽은 승패, 핸디캡, 언더오버 가운데 배당 기준 적중확률이 가장 높은 쪽입니다. 2024~2026년 39,426경기로 다시 계산하면 적중 66.5%, 수익률 −10.1%로 평균 손실입니다. 픽은 시작 30분 전에 고정합니다. 그 뒤 배당 때문에 픽이 달라진 경기는 0.6%였고, 바꾼 픽이 더 낫다는 근거가 없어 고정한 픽 옆에 변화만 알려 드립니다.</p><TipsterRecord record={data.tipster_agreement_performance} /></details>
         <p className="league-list-hint" role="status">{leagueGroups.length}개 리그 · {filteredGames.length}경기{missingFixtures.length ? ` · 미연결 경기 ${missingFixtures.length}건 별도` : ""} </p>
         {awaiting.length > 0 && <div className="awaiting-odds" role="status">
           <b>아직 프로토 배당이 없는 국내·아시아 경기 {awaiting.length}건</b>
@@ -782,10 +779,6 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
           <button className="empty-reset" onClick={() => { setF({ st: "", lg: "", mk: "", rd: "", q: "", dt: "today", sp: "", fav: false, rec: false }); setCap(0); }}>전체 경기로 돌아가기</button>
         </Empty>}
       </div>
-      <details className="recommendation-overview"><summary>과거 관심 픽과 사전 기록 보기</summary>
-
-        <TodayPicksBoard games={[...(data.live || []), ...(data.past || [])]} today={today} currentToday={alignedToday} now={clock} onOpenGame={setOpenedGame} />
-      </details>
       {(notice || selections.length > 0) && <div className="selection-float">
         {notice && <p className="selection-notice" role="status">{notice} <a href="dashboard.html">내 기록 →</a></p>}
         {selections.length > 0 && <div className="selection-dock"><span><b>✓ 내 선택 {selections.length}</b><small>아직 기록에 저장되지 않았습니다</small></span>
@@ -876,8 +869,8 @@ function isPickOption(o, pick) {
 
 // 과거 재현 수치: 2024~2026년 460회차, 회차당 한 장 (위키 2026-12-25 기록).
 const CHOICE_CARDS = [
-  { arm: "hit", title: "적중 우선", note: "홀짝을 뺀 전 마켓에서 적중확률이 가장 높은 선택입니다. 배당이 낮아 수익률이 더 좋지는 않습니다" },
-  { arm: "loss", title: "덜 잃는 선택", note: "과거 평균 손실이 가장 작은 선택입니다" },
+  { arm: "hit", title: "가장 잘 맞을 선택", note: "홀짝을 뺀 전 마켓에서 적중확률이 가장 높은 선택입니다. 배당이 낮아 수익률이 더 좋지는 않습니다" },
+  { arm: "loss", title: "가장 덜 잃는 선택", note: "과거 평균 손실이 가장 작은 선택입니다" },
 ];
 
 // 대표 픽이 아닌 마켓도 같은 기준으로 고른 선택을 함께 보여 준다.
@@ -913,28 +906,16 @@ export function currentLossChoice(choice, games, now) {
     && games?.some((game) => matchesLossOffer(game, pick))) ? choice : null;
 }
 
-export function currentMarketCandidates(rows, games, now) {
-  return (rows || []).filter((row) => Date.parse(row.kickoff_at) > now
-    && games?.some((game) => matchesLossOffer(game, row)));
-}
-
 const lossText = (roi) => "−" + Math.abs(roi * 100).toFixed(1) + "%";
 const hitText = (probability) => (probability * 100).toFixed(1) + "%";
 
-export function MarketCandidates({ rows, pickState, onSelect }) {
-  if (!rows.length) return null;
-  const counts = rows.reduce((result, row) => ({ ...result, [row.market]: (result[row.market] || 0) + 1 }), {});
-  return <details className="mb-4 rounded border border-rule p-4 text-[13px]">
-    <summary className="cursor-pointer font-semibold">전 마켓 후보 {rows.length}개 · {Object.entries(counts).map(([market, count]) => `${market} ${count}`).join(" · ")}</summary>
-    <p className="mt-2 mb-0 text-ink3">경기와 마켓마다 가장 유력한 선택을 시장 기준 적중확률이 높은 순서로 보여 줍니다. 추천이 아닙니다</p>
-    <ol className="m-0 mt-2 max-h-[420px] list-none overflow-y-auto p-0">
-      {rows.map((row) => <li key={[row.round, row.game_no, row.market, row.market_label, row.sel].join("|")} className="tnum border-t border-rule2 py-2">
-        <b>{row.market} {row.market_label} {row.sel} · {odds(row.odds)}배 · 적중 {hitText(row.market_prob)}</b>
-        <span className="block text-ink3">{row.round}회차 {row.game_no} · {row.date} · {row.league} · {row.match}{row.single_eligible ? " · 한경기구매" : ""} · 과거 평균 {lossText(row.historical_roi)}</span>
-        <PickButton pick={row} pickState={pickState} onSelect={onSelect} />
-      </li>)}
-    </ol>
-  </details>;
+/** Settled results split by whether the outside source backed our frozen pick. */
+function TipsterRecord({ record }) {
+  const rows = [["agree", "외부 픽과 같을 때"], ["oppose", "외부 픽과 반대일 때"]].filter(([key]) => record?.[key]?.captured > 0);
+  if (!rows.length) return <p>외부 픽과 우리 픽이 같을 때와 반대일 때의 성적을 따로 기록하고 있습니다. 아직 기록이 없습니다.</p>;
+  return <ul>{rows.map(([key, label]) => <li key={key} className="tnum">{label} · {record[key].settled > 0
+    ? `${record[key].settled}경기 정산 · 적중률 ${record[key].hit_rate == null ? "없음" : hitText(record[key].hit_rate)} · 수익률 ${signedText(record[key].roi)}`
+    : `결과 대기 ${record[key].pending}경기`}</li>)}</ul>;
 }
 
 const RESULT_TEXT = { hit: "적중", miss: "실패", void: "무효" };
@@ -1139,7 +1120,7 @@ export function Game({ g: source, opts, wait, grades, lv, stale, generatedAt, ye
             ? `${outcome.label}${resultHeadline ? ` · ${resultHeadline}` : ""}`
             : pick ? <>
               {pick.o.market}{pick.o.label ? ` ${pick.o.label}` : ""} {pick.o.선택}
-              {(mainPick || (recommendation && !locked)) && Number.isFinite(pickPrice) && pickPrice > 1 && <> · <span className="tnum">{odds(pickPrice)}배</span></>}
+              {(mainPick || playing || (recommendation && !locked)) && Number.isFinite(pickPrice) && pickPrice > 1 && <> · <span className="tnum">{odds(pickPrice)}배</span></>}
               {mainPick && ` · 적중확률 ${pct(mainPick.probability)}`}
               {todayLabel ? ` · ${todayLabel}` : ""}
             </>
@@ -1183,7 +1164,7 @@ export function Game({ g: source, opts, wait, grades, lv, stale, generatedAt, ye
               : <OddsChip label="판정" value={pendingLabel} />}
         </span>
         {g.outside_preview && phase === "upcoming" && <span className="pregame-probability">외부 전망 · {g.outside_preview.publisher}: {g.outside_preview.team} 우세 (참고용 · 추천 계산에 쓰지 않음)</span>}
-        {g.outside_picks && phase === "upcoming" && <span className="pregame-probability">외부 픽 · {g.outside_picks.publisher}: {g.outside_picks.picks.join(", ")} (참고용 · 추천 계산에 쓰지 않음)</span>}
+        {phase === "upcoming" && !disruption && <PickNotes game={g} pick={mainPick} frozen={Boolean(savedPick)} />}
         {!detailOnly && highlightedToday && evidence.summary && <span className="match-reason-preview"><b>경기력 근거</b> {evidence.summary}</span>}
         {votePolicy && !mainPick && !stale && !g._liveOddsChanged && <span className="pregame-probability">{voteSummary.text}{voteWithheld ? ` · ${tipsterWithholdLabel(voteInfo)}` : voteSummary.share !== null ? ` · 투표 ${(voteSummary.share * 100).toFixed(1)}% (지지율 · 예상 적중률 아님)` : ""}</span>}
         {!detailOnly && phase === "upcoming" && !recommendation && !mainPick && pick && !stale && !g._liveOddsChanged && <span className="pregame-probability">{votePolicy ? "배당 기반 시장확률" : locked ? "경기 전 확률" : hybridApplied ? "혼합 모델 확률" : "배당 기준 확률"} {locked ? (Number.isFinite(openingProbability) ? pct(openingProbability) : "기록 없음") : pct(currentProbability)} · {locked ? "경기 전 예상" : hybridApplied ? "시장 90% + 픽스터 10% · 수익성 미검증" : "현재 배당 기준"}</span>}
@@ -1203,12 +1184,15 @@ export function Game({ g: source, opts, wait, grades, lv, stale, generatedAt, ye
         </section>}
         {pick && onSaveBet && <button type="button" className="pick-select-action" disabled={selected || stale || g._liveOddsChanged}
           onClick={() => onSaveBet(g, pick.o)}>{selected ? "✓ 선택 목록에 담김" : "이 픽을 선택 목록에 담기"}</button>}
-        <MarketPickComparison game={g} options={g.options || opts} performance={marketPerformance}
-          recommendations={liveClosed && !locked ? [] : marketRecommendations} />
+        {phase === "upcoming" && !disruption && <PickNotes game={g} pick={mainPick} frozen={Boolean(savedPick)} />}
         <MarketCandidateComparison game={insightGame} options={opts}
           blocked={wait || stale || locked || g._liveOddsChanged === true}
           onSelect={onSaveBet ? (option) => onSaveBet(g, option) : undefined} />
-        <MarketHistory rows={g._marketHistory} />
+        <details className="pick-more"><summary>모델별 비교와 배당 변경 이력</summary>
+          <MarketPickComparison game={g} options={g.options || opts} performance={marketPerformance}
+            recommendations={liveClosed && !locked ? [] : marketRecommendations} />
+          <MarketHistory rows={g._marketHistory} />
+        </details>
         {g._liveLineChanged && (
           <div className="mb-3 rounded border border-amber-400 bg-amber-50 px-3 py-2 text-[12px] leading-6 text-amber-950" role="status">
             <b>핸디캡·언더오버 기준점 변경 반영</b>

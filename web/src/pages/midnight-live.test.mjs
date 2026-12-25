@@ -5,7 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 
-test("today list, phase count and top board all retain the exact overnight pick", async () => {
+test("today list and phase count both retain the exact overnight pick", async () => {
   const now = Date.parse("2026-09-06T00:25:00+09:00");
   const realNow = Date.now;
   Date.now = () => now;
@@ -26,7 +26,6 @@ test("today list, phase count and top board all retain the exact overnight pick"
       liveChecked: true, liveGeneratedAt: new Date(now).toISOString() }));
     const html = render(game);
     assert.match(html, /전날 시작 · 계속 추적/);
-    assert.match(html, /전날 시작 · 저장된 사전 픽 계속 추적/);
     assert.match(html, /match-card is-live/);
     assert.match(html, /aria-pressed="false">진행 중 1<\/button>/);
     assert.match(html, /1.60배/);

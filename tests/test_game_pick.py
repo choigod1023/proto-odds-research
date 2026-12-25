@@ -25,13 +25,29 @@ OPTIONS = [*rows("1", "승패", "", None, ("홈", "원정"), (1.2, 3.2)),
            *rows("4", "홀짝", "", None, ("홀", "짝"), (1.1, 5.0))]
 
 
-def test_picks_across_markets_and_keeps_a_price_floor_for_basketball_and_volleyball():
-    assert choose({"sport": "bs", "options": OPTIONS})["market"] == "승패"
-    for sport in ("bk", "vl"):
+def test_picks_the_likeliest_side_across_markets_in_every_sport():
+    for sport in ("bs", "bk", "vl"):
         pick = choose({"sport": sport, "options": OPTIONS})
-        assert (pick["market"], pick["selection"], pick["settlement_rule"]) == ("핸디캡", "핸디홈", "handicap_half")
-        assert pick["recommendation_status"] == "pass"
-    assert choose({"sport": "bk", "options": OPTIONS[:2]})["odds"] == 1.2
+        assert (pick["market"], pick["selection"], pick["recommendation_status"]) == ("승패", "홈", "pass")
+    pick = choose({"sport": "bk", "options": OPTIONS[2:]})
+    assert (pick["market"], pick["selection"], pick["settlement_rule"]) in {
+        ("핸디캡", "핸디홈", "handicap_half"), ("언더오버", "오버", "total_half")}
+
+
+def test_probability_uses_shin_except_in_basketball():
+    assert choose({"sport": "bk", "options": OPTIONS})["probability"] == pytest.approx(3.2 / 4.4, abs=1e-9)
+    # web/src/lib/game-pick.test.mjs pins the same value
+    assert choose({"sport": "vl", "options": OPTIONS})["probability"] == 0.760416667
+
+
+def test_records_of_the_previous_version_stay_graded_but_are_counted_apart():
+    def record(version, result):
+        return {"pick": {"version": version}, "result": {"result": result, "net_units": "0.4" if result == "hit" else "-1"}}
+    document = {}
+    attach(document, {"a": record("all-market-pick-v1", "miss"), "b": record("all-market-pick-v2", "hit")})
+    summary = document["game_pick_performance"]
+    assert (summary["version"], summary["settled"], summary["hits"]) == ("all-market-pick-v2", 1, 1)
+    assert [(row["version"], row["settled"], row["hits"]) for row in summary["earlier"]] == [("all-market-pick-v1", 1, 0)]
 
 
 def test_skips_products_it_could_not_settle():
