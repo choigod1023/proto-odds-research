@@ -139,11 +139,18 @@ def child(mode, path, output):
             else:
                 value=original_records(db)
             phases['ledger_load']=memory(); return value
+        original_iter=RuntimeDatabase.iter_prediction_records
+        def measured_iter(db):
+            # The compact ledger verifies while reading, so there is no separate loaded list.
+            yield from original_iter(db)
+            phases['ledger_load']=memory()
         def measured_verify(ledger):
+            if mode=='before': ledger._compact=False
             value=original_verify(ledger); phases['ledger_verified']=memory(); return value
         def measured_persist(*args,**kwargs):
             result=original_persist(*args,**kwargs); phases['serialize_persist']=memory(); return result
         RuntimeDatabase.get_artifact=measured_get; RuntimeDatabase.prediction_records=measured_records
+        RuntimeDatabase.iter_prediction_records=measured_iter
         PredictionLedger._read_verified_storage=measured_verify
         refresh.persist_artifact=measured_persist
         started=time.monotonic(); code=refresh.refresh_once({'generated_at':'2026-08-30T01:00:00+00:00','markets':{}})

@@ -158,6 +158,9 @@ def _immutable_payload(record: Mapping[str, Any]) -> dict[str, Any]:
 class PredictionLedger:
     """Append-only prediction ledger with idempotent identities."""
 
+    # Offline verifiers build an instance without __init__ and read whole records.
+    _compact = False
+
     def __init__(
         self,
         path: str | Path,
@@ -531,7 +534,8 @@ class PredictionLedger:
         records: list[dict[str, Any]] = []
         source: Iterable[dict[str, Any]] = records
         if self._database is not None:
-            source = self._database.iter_prediction_records()
+            source = (self._database.iter_prediction_records() if self._compact
+                      else self._database.prediction_records())
         elif self.path.exists():
             with self.path.open("r", encoding="utf-8") as handle:
                 for line_number, raw_line in enumerate(handle, start=1):
