@@ -129,6 +129,17 @@ class _AppendIndex:
                 self.revisions.setdefault((event, key), record)
 
 
+class _Superseded(dict):
+    """A verified prediction whose bulky inputs stay in the database.
+
+    Every refresh needs the newest revision of an event, but older ones only for
+    their identity and clocks. `PredictionLedger.full` reads the rest back.
+    """
+
+
+_BULKY = ("features", "predictions")
+
+
 def _immutable_payload(record: Mapping[str, Any]) -> dict[str, Any]:
     """Content used to decide whether a retry is identical.
 
@@ -147,6 +158,9 @@ def _immutable_payload(record: Mapping[str, Any]) -> dict[str, Any]:
 class PredictionLedger:
     """Append-only prediction ledger with idempotent identities."""
 
+    # Offline verifiers build an instance without __init__ and read whole records.
+    _compact = False
+
     def __init__(
         self,
         path: str | Path,
@@ -154,6 +168,7 @@ class PredictionLedger:
         clock: Callable[[], datetime] | None = None,
         lock_timeout: float = 5.0,
         stale_lock_after: float = 120.0,
+        compact: bool = False,
     ) -> None:
         self.path = Path(path)
         self.lock_path = self.path.with_name(self.path.name + ".lock")
@@ -167,6 +182,7 @@ class PredictionLedger:
         if os.environ.get("PROODD_DB_PATH"):
             from runtime_db import RuntimeDatabase
             self._database = RuntimeDatabase()
+        self._compact = compact and self._database is not None
 
     def append_prediction(
         self,
@@ -357,6 +373,16 @@ class PredictionLedger:
         with self._lock():
             return self._read_verified()
 
+    def full(self, record: dict[str, Any]) -> dict[str, Any]:
+        """The record as written, whether or not its bulky inputs were released."""
+        if not isinstance(record, _Superseded):
+            return record
+        stored = self._database.prediction_record(record["ledger_sequence"])
+        unsigned = {key: value for key, value in (stored or {}).items() if key != "record_hash"}
+        if stored is None or record["record_hash"] != _sha256(unsigned):
+            raise LedgerCorruptionError(f"record {record['ledger_sequence']} changed after verification")
+        return stored
+
     @staticmethod
     def _prediction_payload(snapshot: Mapping[str, Any]) -> dict[str, Any]:
         return {
@@ -409,6 +435,7 @@ class PredictionLedger:
         existing = (index.identities.get(target_identity) if index is not None else
                     next((row for row in records if _identity(row) == target_identity), None))
         if existing is not None:
+            existing = self.full(existing)
             if _immutable_payload(existing) != _immutable_payload(core):
                 raise LedgerConflictError(
                     f"conflicting rewrite for {target_identity[0]} {target_identity[1]}"
@@ -425,7 +452,7 @@ class PredictionLedger:
                 and row.get("deduplication_key") == deduplication_key
             ), None))
             if duplicate_revision is not None:
-                return AppendResult(record=_json_copy(duplicate_revision), appended=False)
+                return AppendResult(record=_json_copy(self.full(duplicate_revision)), appended=False)
 
         as_of_time = None
         if core.get("record_type") == "prediction":
@@ -505,8 +532,10 @@ class PredictionLedger:
 
     def _read_verified_storage(self) -> list[dict[str, Any]]:
         records: list[dict[str, Any]] = []
+        source: Iterable[dict[str, Any]] = records
         if self._database is not None:
-            records = self._database.prediction_records()
+            source = (self._database.iter_prediction_records() if self._compact
+                      else self._database.prediction_records())
         elif self.path.exists():
             with self.path.open("r", encoding="utf-8") as handle:
                 for line_number, raw_line in enumerate(handle, start=1):
@@ -521,8 +550,10 @@ class PredictionLedger:
 
         previous_hash: str | None = None
         seen_identities: set[tuple[str, str]] = set()
-        predictions: dict[str, dict[str, Any]] = {}
-        for line_number, record in enumerate(records, start=1):
+        kickoffs: dict[str, Any] = {}
+        newest: dict[str, tuple[datetime, int]] = {}
+        verified: list[dict[str, Any]] = []
+        for line_number, record in enumerate(source, start=1):
             if not isinstance(record, dict):
                 raise LedgerCorruptionError(f"non-object record at line {line_number}")
             if record.get("schema_version") != SCHEMA_VERSION:
@@ -544,21 +575,31 @@ class PredictionLedger:
                 )
             seen_identities.add(identity)
             if record.get("record_type") == "prediction":
-                predictions[record["snapshot_id"]] = record
+                kickoffs[record["snapshot_id"]] = record.get("kickoff")
             else:
-                prediction = predictions.get(record.get("snapshot_id"))
-                if prediction is None:
+                if record.get("snapshot_id") not in kickoffs:
                     raise LedgerCorruptionError(
                         f"settlement precedes prediction at line {line_number}"
                     )
                 if _parse_time(record["settled_at"], "settled_at") < _parse_time(
-                    prediction["kickoff"], "kickoff"
+                    kickoffs[record["snapshot_id"]], "kickoff"
                 ):
                     raise LedgerCorruptionError(
                         f"settlement predates kickoff at line {line_number}"
                     )
             previous_hash = claimed_hash
-        return records
+            verified.append(record)
+            if self._compact and record.get("record_type") == "prediction":
+                # Same order as prediction_runtime._latest_predictions.
+                as_of, position = _parse_time(record["as_of"], "as_of"), line_number - 1
+                current = newest.get(record["event_id"])
+                if current is None or as_of >= current[0]:
+                    newest[record["event_id"]] = (as_of, position)
+                    position = current[1] if current else None
+                if position is not None:
+                    verified[position] = _Superseded(
+                        (key, value) for key, value in verified[position].items() if key not in _BULKY)
+        return verified
 
     def _write_line(self, record: Mapping[str, Any]) -> None:
         self._write_records([record])

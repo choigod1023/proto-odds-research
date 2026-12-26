@@ -511,3 +511,35 @@ def test_batch_index_keeps_same_batch_deduplication_and_conflicts(tmp_path):
     assert not hasattr(ledger, '_batch_index')
     assert len(ledger.records()) == 1
     assert not ledger.append_predictions([entry])[0].appended
+
+
+def test_compact_ledger_verifies_everything_but_keeps_only_the_newest_bodies(tmp_path, monkeypatch):
+    from prediction_runtime import _latest_predictions
+    from runtime_db import RuntimeDatabase
+
+    monkeypatch.setenv("PROODD_DB_PATH", str(tmp_path / "runtime.sqlite3"))
+    ledger = PredictionLedger(tmp_path / "a.jsonl", clock=lambda: PREGAME_NOW)
+    def write(target, source_id, minute, form=None):
+        game = _game(source_id)
+        as_of = f"2026-08-28T18:0{minute}:00+09:00"
+        return target.append_prediction(game, _snapshot(game, as_of), kickoff=KICKOFF, market_observed_at=MARKET_AT,
+                                        features={"form": form or minute}).record
+    for source_id, minute in (("a", 1), ("a", 2), ("b", 3)):
+        write(ledger, source_id, minute)
+    whole = ledger.records()
+    compact = PredictionLedger(tmp_path / "a.jsonl", clock=lambda: PREGAME_NOW, compact=True)
+    rows = compact.records()
+    assert ["features" in row for row in rows] == [False, True, True]
+    assert [compact.full(row) for row in rows] == whole
+    assert _latest_predictions(rows) == _latest_predictions(whole)
+    # An identical retry of the released revision is still idempotent, and a rewrite still conflicts.
+    assert write(compact, "a", 1) == whole[0]
+    with pytest.raises(LedgerConflictError):
+        write(compact, "a", 1, form=9)
+    with RuntimeDatabase().transaction() as connection:
+        connection.execute("UPDATE prediction_records SET record_json=? WHERE ledger_sequence=1",
+                           (json.dumps({**whole[0], "features": {}}),))
+    with pytest.raises(LedgerCorruptionError, match="changed after verification"):
+        compact.full(rows[0])
+    with pytest.raises(LedgerCorruptionError, match="invalid record hash at line 1"):
+        compact.records()

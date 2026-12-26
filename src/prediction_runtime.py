@@ -312,7 +312,7 @@ class PredictionRuntime:
         *,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
-        self.ledger = PredictionLedger(path, clock=clock)
+        self.ledger = PredictionLedger(path, clock=clock, compact=True)
         # A refresh can evaluate hundreds of markets. Reading and verifying the
         # complete JSONL hash chain for every game made that loop quadratic and
         # kept picks_v2.json stale for many minutes. A runtime is single-use in
@@ -386,7 +386,15 @@ class PredictionRuntime:
         return normalized, version
 
     def records(self) -> list[dict[str, Any]]:
-        return list(self._cached_records())
+        return [self.ledger.full(record) for record in self._cached_records()]
+
+    def record_count(self) -> int:
+        return len(self._cached_records())
+
+    def prediction(self, snapshot_id: str | None) -> dict[str, Any] | None:
+        record = next((row for row in reversed(self._cached_records())
+                       if row.get("record_type") == "prediction" and row.get("snapshot_id") == snapshot_id), None)
+        return self.ledger.full(record) if record is not None else None
 
     def record_pregame(
         self,

@@ -1218,11 +1218,7 @@ def _sync_prediction_runtime(
             _withhold_unrecorded_prediction(game, "record_pregame_failed")
             continue
 
-        exact = result.record if result is not None else next((
-            row for row in reversed(runtime.records())
-            if row.get("record_type") == "prediction"
-            and row.get("snapshot_id") == snapshot.get("decision_id")
-        ), None)
+        exact = result.record if result is not None else runtime.prediction(snapshot.get("decision_id"))
         if exact is None:
             # 원장에 방금 기록한 개정본을 되찾지 못하면, 예전에는 예외를 던져
             # 발행 전체를 멈췄다. 이제는 그 경기만 보류하고 넘어간다.
@@ -1756,7 +1752,7 @@ def main() -> int:
     # 불변 원장에 경기 전에 저장되고 공식 정산까지 연결된 최신 revision만 집계한다.
     # 기존 picks_v2에서 복원한 레거시 기록은 원장 성적으로 섞지 않는다.
     tally = tally_prediction_records(ledger_predictions)
-    ledger_record_count = len(prediction_runtime.records())
+    ledger_record_count = prediction_runtime.record_count()
     tally_status = (
         "prediction_ledger" if tally is not None
         else "prediction_ledger_collecting" if ledger_record_count
