@@ -1793,7 +1793,7 @@ def main() -> int:
     import futurepick_previews
     import newspim_previews
     newspim_previews.attach_recent(doc)
-    futurepick_previews.attach_recent(doc)
+    futurepick_previews.attach_recent(doc, prediction_runtime.game_pick_records())
     _sanitize_prediction_document(doc)
     deduplicate_game_sections(doc)
     persist_artifact("picks_v2", doc, OUT / "picks_v2.json")

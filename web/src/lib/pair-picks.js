@@ -1,4 +1,4 @@
-import { gamePicks } from "./game-pick.js";
+import { gamePicks, savedGamePick } from "./game-pick.js";
 import { decisionFrozen, gamePhase, scheduledAt } from "./match-status.js";
 
 // Leagues of the 2024-2026 replay (info-research/twofold/combo.py) behind the figures shown with the pairs.
@@ -30,8 +30,9 @@ export function pairPicks(games, markets, now) {
   for (const game of games || []) {
     const start = scheduledAt(game);
     if (start == null || !HOME_LEAGUES.has(game.league) || game.status === "배당대기" || game._liveOddsChanged || game._liveStarted
-      || decisionFrozen(game, now) || gamePhase(game, game._liveState, now) !== "upcoming") continue;
-    const main = gamePicks(game.options, game.sport)[0];
+      || start <= now || gamePhase(game, game._liveState, now) !== "upcoming") continue;
+    // The last 30 minutes keep the frozen pick: later prices rarely change it and did not pick better.
+    const main = decisionFrozen(game, now) ? savedGamePick(game) : gamePicks(game.options, game.sport)[0];
     if (!main) continue;
     const offer = markets?.[String(game.round)]?.[String(main.option.게임번호)];
     const date = String(game.date).slice(0, 5), key = `${date}|${game.round}`;

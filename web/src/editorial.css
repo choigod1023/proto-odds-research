@@ -835,3 +835,6 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 .awaiting-odds { margin-bottom: 10px; padding: 12px 16px; border: 1px dashed var(--color-rule); border-radius: 10px; color: var(--color-ink2); font-size: 13px; }
 .awaiting-odds b { color: var(--color-ink); }
 .awaiting-odds ul { margin: 6px 0; padding: 0; list-style: none; }
+.pair-switch { display: flex; flex-wrap: wrap; gap: 8px; }
+.pair-switch button { min-height: 44px; padding: 0 14px; border: 1px solid var(--color-rule); border-radius: 999px; color: var(--color-ink2); }
+.pair-switch button[aria-pressed="true"] { background: var(--color-ink); color: var(--color-paper); }

@@ -76,3 +76,26 @@ def test_picks_never_reach_the_recommendation_electorate():
     from fixed_tipster_hybrid import context
     rows = mod.parse(URL, page(), AT, [GAME])
     assert context(GAME, rows, "2026-12-25T02:00:00+00:00", "2026-12-25T02:00:00+00:00")["authors"] == 0
+
+
+def test_agreement_with_the_frozen_pick_is_kept_before_kickoff_and_graded(tmp_path):
+    from ai_decision import event_id
+    db, now = RuntimeDatabase(tmp_path / "a.sqlite3"), mod.datetime.fromisoformat(AT)
+    side = {"market": "언더오버", "selection": "언더", "line": 183.5}
+    game = {**GAME, "outside_picks": {"sides": [side]}}
+    def records(selection, line=183.5, kickoff=now + mod.timedelta(hours=1), result=None):
+        return {event_id(game): {"pick": {"market": "언더오버", "selection": selection, "line": line}, "result": result,
+                                 "prediction_snapshot_id": "s1", "kickoff": kickoff.isoformat()}}
+    document = {"live": [game]}
+    mod.track_agreement(db, document, records("언더", kickoff=now), now)
+    mod.track_agreement(db, document, records("언더", line=180.5), now)
+    assert document["tipster_agreement_performance"]["agree"]["captured"] == 0
+    assert mod.track_agreement(db, document, records("언더"), now) == 1
+    assert mod.track_agreement(db, document, records("언더"), now) == 0
+    settled = records("언더", result={"result": "hit", "net_units": "0.8"})
+    later = {"live": []}
+    mod.track_agreement(db, later, settled, now + mod.timedelta(days=1))
+    summary = later["tipster_agreement_performance"]
+    assert (summary["agree"]["hits"], summary["agree"]["settled"], summary["oppose"]["captured"]) == (1, 1, 0)
+    assert mod.agreement([side], {"market": "언더오버", "selection": "오버", "line": 183.5}) == "oppose"
+    assert mod.agreement([{**side, "selection": "언더"}, {**side, "selection": "오버"}], {"market": "언더오버", "selection": "언더", "line": 183.5}) is None

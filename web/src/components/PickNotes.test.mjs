@@ -1,0 +1,25 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createServer } from "vite";
+
+test("a frozen pick stays put while the note reports the new price and the outside source", async () => {
+  const server = await createServer({ configFile: false, root: fileURLToPath(new URL("../../", import.meta.url)),
+    esbuild: { jsx: "automatic" }, optimizeDeps: { noDiscovery: true, include: [] },
+    server: { middlewareMode: true, watch: null, hmr: false }, appType: "custom" });
+  try {
+    const { default: PickNotes } = await server.ssrLoadModule("/src/components/PickNotes.jsx");
+    const rows = (home, away) => ["홈", "원정"].map((선택, i) => ({ 게임번호: "1", market: "승패", label: "", line: null, n_way: 2,
+      선택, 배당: [home, away][i], selection_id: `s${i}`, offer_id: `o${i}` }));
+    const pick = { option: rows(1.5, 2.3)[0], probability: .61 };
+    const show = (game, frozen = true) => renderToStaticMarkup(createElement(PickNotes, { game: { sport: "bk", ...game }, pick, frozen })).replace(/<[^>]*>/g, "");
+    const flipped = show({ _lateOptions: rows(2.1, 1.6), outside_picks: { publisher: "퓨처픽", picks: ["가 승"], sides: [{ market: "승패", selection: "원정", line: null }] } });
+    assert.match(flipped, /홈 1\.50배 → 2\.10배/);
+    assert.match(flipped, /지금 배당으로는 승패 원정 · 1\.60배/);
+    assert.match(flipped, /퓨처픽: 가 승 · 우리 픽과 반대/);
+    assert.equal(show({ _lateOptions: rows(1.5, 2.3) }), "");
+    assert.equal(show({ _lateOptions: rows(2.1, 1.6) }, false), "");
+  } finally { await server.close(); }
+});

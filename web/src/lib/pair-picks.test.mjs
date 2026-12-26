@@ -33,3 +33,11 @@ test("frozen, started, repriced and overseas matches are left out", () => {
   for (const extra of [{ league: "NBA" }, { _liveOddsChanged: true }, { _liveStarted: true }, { status: "배당대기" }]) assert.deepEqual(second(extra), []);
   assert.deepEqual(pairPicks(games.slice(0, 2), null, Date.parse("2099-09-06T06:30:00Z")), []);
 });
+test("the last half hour keeps the frozen picks instead of dropping them", () => {
+  const frozen = games.slice(0, 2).map((row, i) => ({ ...row, game_pick_record: { prediction_snapshot_id: `d${i}`,
+    kickoff: "2099-09-06T07:00:00Z", captured_at: "2099-09-06T05:00:00Z", pick: { version: "all-market-pick-v2", market: "승패", label: "",
+      selection: "원정", odds: 1.5, probability: .6, game_no: `000${i + 1}`, selection_id: `s${i}`, offer_id: `o${i}` } } }));
+  const [day] = pairPicks(frozen, null, Date.parse("2099-09-06T06:45:00Z"));
+  assert.deepEqual(day.day.legs.map((leg) => leg.option.선택), ["원정", "원정"]);
+  assert.deepEqual(pairPicks(frozen, null, Date.parse("2099-09-06T07:00:00Z")), []);
+});

@@ -40,7 +40,7 @@ test('the pregame pick area includes winner, handicap and total in the card and 
       assert.equal((row.match(/승패 원정/g)||[]).length,1);
       assert.match(row,/추천 · 승패 원정/);
     }
-    assert.match(text,/언더오버 U 2\.5 · 언더 · 1\.80배 · 적중확률 51\.4%/);
+    assert.match(text,/언더오버 U 2\.5 · 언더 · 1\.80배 · 적중확률 51\.5%/);
     assert.match(text,/핸디캡 H -1\.5 · 핸디홈 · 1\.80배/);
     assert.doesNotMatch(text,/패스/);
     assert.doesNotMatch(html,/경기 추천 1픽|경기별 1픽 기록|이 추천을 선택 목록에 담기/);
@@ -52,11 +52,11 @@ test('the pregame pick area includes winner, handicap and total in the card and 
       assert.doesNotMatch(html,/title="경기 추천 1픽/);
     }
   }
-  // 오른쪽 색 칸에는 마켓 이름과 함께 그 경기의 추천 픽이 나온다. 농구는 1.4배 이상에서 고른다.
+  // 오른쪽 색 칸에는 마켓 이름과 함께 그 경기의 추천 픽이 나온다. 배당이 낮아도 가장 유력한 쪽을 고른다.
   const low=winnerOptions.map((o,i)=>({...o,배당:i?1.2:3.2}));
   const chip=renderToStaticMarkup(createElement(Game,{...props,g:{...g,sport:'bk',options:[...options,...low]}}))
     .split('title="이 경기의 추천 픽')[1].replace(/^[^>]*>/,'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ');
-  assert.match(chip,/추천 · 핸디캡 H -1\.5 핸디홈 1\.80배 적중 51\.4%/);
+  assert.match(chip,/추천 · 승패 원정 1\.20배 적중 72\.7%/);
   const fallback = renderToStaticMarkup(createElement(Game,{...props,g:{...g,options:[],market_recommendations:null}}));
   assert.doesNotMatch(fallback,/경기 추천 1픽/);
   assert.match(fallback,/title="승패 · 홈 배당"[^>]*>.*?홈<\/span><span[^>]*>2\.10<\/span>/);
