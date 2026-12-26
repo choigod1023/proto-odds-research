@@ -16,6 +16,11 @@ export function GamePickPerformance({ data }) {
   return <section className="my-3 text-[12px] leading-6" aria-label="전 마켓 예측 픽 성적">
     <b>전 마켓 예측 픽 성적</b>
     <p className="my-1">{data.settled ? `정산 ${data.settled}경기 · 적중률 ${percent(data.hit_rate)} (${data.hits}/${data.decided}) · 수익률 ${percent(data.roi)}` : "아직 정산된 기록이 없습니다"} · 대기 {data.pending}경기</p>
+    {[["home", "국내와 아시아"], ["overseas", "해외"]].map(([key, label]) => {
+      const row = data.regions?.[key];
+      return row?.decided > 0 && <p key={key} className="tnum my-0">{label} · 적중률 {percent(row.hit_rate)} ({row.hits}/{row.decided}) · 배당 기준 예상 {percent(row.expected_hit_rate)} · 수익률 {percent(row.roi)}</p>;
+    })}
+    {data.regions && data.settled > 0 && data.settled < 300 && <p className="my-1 text-ink3">경기 수가 적으면 하루 결과로도 크게 바뀝니다. 예상 적중률과 함께 보세요.</p>}
   </section>;
 }
 

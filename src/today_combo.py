@@ -453,6 +453,8 @@ def _with_history(offers: list[dict], grades: dict) -> list[dict]:
         roi = grade.get("roi") if grade else None
         if not isinstance(roi, (float, int)) or not -1 < roi < 0:
             continue
+        if row.get("sport") == "bk":  # game_pick keeps the proportional split in basketball; show one number
+            row = {**row, "market_prob": round(1 / (odds * row["overround"]), 4), "probability_method": "multiplicative"}
         rows.append({**row, "bin": band, "historical_roi": roi,
                      "historical_source": "market_bins" if "fam" in grade else "odds_bins"})
     return rows

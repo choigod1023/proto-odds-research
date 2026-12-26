@@ -602,7 +602,9 @@ class PredictionRuntime:
                 continue
             settlement = settlements.get(prediction["snapshot_id"]) or {}
             grade = (settlement.get("outcome") or {}).get(field + "_result")
+            fixture = (prediction.get("features") or {}).get("fixture") or {}
             result[event] = dict(pick=pick, result=grade, prediction_snapshot_id=prediction["snapshot_id"],
+                                 league=fixture.get("league"),
                                  captured_at=prediction["captured_at"], kickoff=prediction["kickoff"],
                                  settled_at=settlement.get("settled_at"))
         return result
