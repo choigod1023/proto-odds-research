@@ -739,7 +739,7 @@ export function GameList({ data, grades, caps, stale, today, marketOdds, liveGen
         </div>
       </div>
       <div className="league-list" aria-label="리그별 경기">
-        <details className="pick-method"><summary>픽을 고르는 기준</summary><p>픽은 승패, 핸디캡, 언더오버 가운데 배당 기준 적중확률이 가장 높은 쪽입니다. 2024~2026년 39,426경기로 다시 계산하면 적중 66.5%, 수익률 −10.1%로 평균 손실입니다. 픽은 시작 30분 전에 고정합니다. 그 뒤 배당 때문에 픽이 달라진 경기는 0.6%였고, 바꾼 픽이 더 낫다는 근거가 없어 고정한 픽 옆에 변화만 알려 드립니다.</p><TipsterRecord record={data.tipster_agreement_performance} /></details>
+        <details className="pick-method"><summary>픽을 고르는 기준</summary><p>픽은 승패, 핸디캡, 언더오버 가운데 배당 기준 적중확률이 가장 높은 쪽입니다. 2024~2026년 39,426경기로 다시 계산하면 적중 66.5%, 수익률 −10.1%로 평균 손실입니다. 국내와 아시아는 적중 64.9%, 수익률 −10.9%, 해외는 적중 67.2%, 수익률 −9.8%로 비슷합니다. 픽은 시작 30분 전에 고정합니다. 그 뒤 배당 때문에 픽이 달라진 경기는 0.6%였고, 바꾼 픽이 더 낫다는 근거가 없어 고정한 픽 옆에 변화만 알려 드립니다.</p><TipsterRecord record={data.tipster_agreement_performance} /></details>
         <p className="league-list-hint" role="status">{leagueGroups.length}개 리그 · {filteredGames.length}경기{missingFixtures.length ? ` · 미연결 경기 ${missingFixtures.length}건 별도` : ""} </p>
         {awaiting.length > 0 && <div className="awaiting-odds" role="status">
           <b>아직 프로토 배당이 없는 국내·아시아 경기 {awaiting.length}건</b>

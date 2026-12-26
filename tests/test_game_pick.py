@@ -42,12 +42,33 @@ def test_probability_uses_shin_except_in_basketball():
 
 def test_records_of_the_previous_version_stay_graded_but_are_counted_apart():
     def record(version, result):
-        return {"pick": {"version": version}, "result": {"result": result, "net_units": "0.4" if result == "hit" else "-1"}}
+        return {"pick": {"version": version, "probability": .6}, "result": {"result": result, "net_units": "0.4" if result == "hit" else "-1"}}
     document = {}
     attach(document, {"a": record("all-market-pick-v1", "miss"), "b": record("all-market-pick-v2", "hit")})
     summary = document["game_pick_performance"]
     assert (summary["version"], summary["settled"], summary["hits"]) == ("all-market-pick-v2", 1, 1)
     assert [(row["version"], row["settled"], row["hits"]) for row in summary["earlier"]] == [("all-market-pick-v1", 1, 0)]
+
+
+def test_results_are_split_by_region_next_to_the_expected_hit_rate():
+    def record(league, result, probability):
+        return {"pick": {"version": "all-market-pick-v2", "probability": probability}, "league": league,
+                "result": result and {"result": result, "net_units": "0.4" if result == "hit" else "-1"}}
+    document = {}
+    attach(document, {"a": record("KBL", "hit", .6), "b": record("NBA", "miss", .7), "c": record("NBA", "hit", .5),
+                      "d": record("NBA", None, .9)})
+    home, overseas = (document["game_pick_performance"]["regions"][key] for key in ("home", "overseas"))
+    assert (home["hits"], home["decided"], home["expected_hit_rate"]) == (1, 1, .6)
+    assert (overseas["hits"], overseas["decided"], overseas["pending"]) == (1, 2, 1)
+    assert overseas["expected_hit_rate"] == pytest.approx(.6)
+
+
+def test_home_leagues_match_the_web_copy():
+    import re
+    from pathlib import Path
+    from game_pick import HOME_LEAGUES
+    source = (Path(__file__).parents[1] / "web/src/lib/pair-picks.js").read_text(encoding="utf-8")
+    assert set(re.findall(r'"([^"]+)"', source.split("HOME_LEAGUES = new Set([")[1].split("]")[0])) == HOME_LEAGUES
 
 
 def test_skips_products_it_could_not_settle():

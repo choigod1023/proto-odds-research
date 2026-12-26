@@ -20,6 +20,10 @@ VERSION = "all-market-pick-v2"
 VERSIONS = ("all-market-pick-v1", VERSION)
 WINNER_MARKETS = {"승패", "승무패"}
 LINE_MARKETS = {"핸디캡", "언더오버"}
+# Mirror of HOME_LEAGUES in web/src/lib/pair-picks.js: Korea and Asia, reported apart.
+HOME_LEAGUES = frozenset({
+    "KBL", "WKBL", "KBO", "NPB", "KOVO남", "KOVO여", "K리그1", "K리그2", "J1리그", "J1백년", "J2리그",
+    "J2J3백년", "A리그", "ACLE", "ACL2", "남농EASL", "박신자컵", "남농아컵", "여농아컵"})
 
 
 def choose(game):
@@ -64,6 +68,14 @@ def choose(game):
                default=None)
 
 
+def _region(records):
+    """Results next to the hit rate the prices implied, so a lucky day is not read as skill."""
+    from featured_pick import _summary
+    decided = [record["pick"]["probability"] for record in records
+               if (record["result"] or {}).get("result") in ("hit", "miss")]
+    return dict(_summary(records), expected_hit_rate=sum(decided) / len(decided) if decided else None)
+
+
 def attach(document, records):
     from ai_decision import event_id
     from featured_pick import _summary
@@ -71,6 +83,10 @@ def attach(document, records):
                                        if record["pick"]["version"] == version]), version=version)
                          for version in reversed(VERSIONS))
     summary["earlier"] = earlier
+    current = [record for record in records.values() if record["pick"]["version"] == VERSION]
+    summary["regions"] = {
+        "home": _region([record for record in current if record.get("league") in HOME_LEAGUES]),
+        "overseas": _region([record for record in current if record.get("league") not in HOME_LEAGUES])}
     changed = document.get("game_pick_performance") != summary
     document["game_pick_performance"] = summary
     for section in ("live", "past"):

@@ -143,6 +143,12 @@ def test_loss_choice_prefers_market_band_and_requires_distinct_games_in_one_roun
         assert today_combo.loss_choice([dict(single, **changes)], GRADES) is None
 
 
+def test_basketball_choice_shows_the_same_probability_as_the_game_pick(monkeypatch):
+    loader(monkeypatch, feed(odds=[1.2, 3.2], 한경기구매=True, sport="bk", league="WKBL"))
+    offers = today_combo.legs_today(NOW, research=True)
+    assert today_combo.hit_choice(offers, GRADES)["market_hit_prob"] == round(3.2 / 4.4, 4)
+
+
 def test_hit_choice_uses_every_market_and_ranks_by_probability(monkeypatch):
     loader(monkeypatch, feed(odds=[1.25, 3.4], 한경기구매=True))
     base = next(c for c in today_combo.legs_today(NOW, research=True) if c["is_market_favorite"])
