@@ -11,7 +11,7 @@ import re
 import sqlite3
 import time
 
-from newspim_previews import TEAMS, names
+from korean_team_names import TEAMS, names
 from public_tipster_votes import KST, MAX_PAGE_BYTES, fetch, fixture_key, kickoff, stamp
 
 SOURCE = STREAM = "futurepick_public_pick_v1"
