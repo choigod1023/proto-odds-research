@@ -895,9 +895,9 @@ def refresh_once(live_odds: dict | None = None) -> int:
         attached = int(attach_featured(document, runtime.featured_records()))
         from game_pick import attach as attach_game_picks
         attached += int(attach_game_picks(document, runtime.game_pick_records()))
+        import absence_news
         import futurepick_previews
-        import newspim_previews
-        attached += newspim_previews.attach_recent(document) + futurepick_previews.attach_recent(
+        attached += absence_news.attach_recent(document) + futurepick_previews.attach_recent(
             document, runtime.game_pick_records())
         for game in [*(document.get("live") or []), *(document.get("past") or [])]:
             market_record = market_records.get(game.get('event_id') or event_id(game))

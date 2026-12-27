@@ -1790,9 +1790,9 @@ def main() -> int:
     attach_featured(doc, prediction_runtime.featured_records())
     from game_pick import attach as attach_game_picks
     attach_game_picks(doc, prediction_runtime.game_pick_records())
+    import absence_news
     import futurepick_previews
-    import newspim_previews
-    newspim_previews.attach_recent(doc)
+    absence_news.attach_recent(doc)
     futurepick_previews.attach_recent(doc, prediction_runtime.game_pick_records())
     _sanitize_prediction_document(doc)
     deduplicate_game_sections(doc)

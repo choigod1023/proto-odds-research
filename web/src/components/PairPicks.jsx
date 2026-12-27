@@ -15,14 +15,14 @@ function Pair({ title, pair, isSelected, onSelect }) {
       <button type="button" className="bet-record-button" disabled={isSelected(game, option)} onClick={() => onSelect(game, option)}
         aria-label={`${game.home} vs ${game.away} ${option.market} ${option.선택} 선택 목록에 담기`}>{isSelected(game, option) ? "✓ 담김" : "담기"}</button>
     </div><PickNotes game={game} pick={{ option, probability }} frozen={Boolean(record)} /></div>)}
-    <div className="tnum grid grid-cols-2 gap-2 border-t border-rule2 pt-2">
+    {pair.legs.length === 2 ? <div className="tnum grid grid-cols-2 gap-2 border-t border-rule2 pt-2">
       <p className="m-0"><b>조합 {odds(pair.odds)}배</b>
         <span className="block">둘 다 적중 {pct(pair.both)}</span>
         <span className="block">예상 수익률 {signed(pair.comboReturn)}</span></p>
       <p className="m-0"><b>따로 사기</b>
         <span className="block">하나 이상 적중 {pct(pair.any)}</span>
         <span className="block">예상 수익률 {signed(pair.singleReturn)}</span></p>
-    </div>
+    </div> : <p className="m-0 border-t border-rule2 pt-2">기준을 넘은 경기가 하나뿐입니다. 다른 경기를 억지로 묶지 않는 편이 낫습니다</p>}
     {(blocked.length > 0 || unknown) && <p className="m-0 text-ink3">{blocked.length > 0
       ? `${blocked.map((leg) => `${leg.game.home} vs ${leg.game.away}`).join(", ")} 경기는 한경기구매가 안 되어 따로 살 수 없습니다`
       : "한경기구매가 되는지 아직 확인되지 않았습니다"}</p>}
@@ -45,14 +45,15 @@ function Day({ group, ...props }) {
 }
 
 export default function PairPicks({ groups, isSelected, onSelect }) {
-  const [first, ...rest] = groups || [], props = { isSelected, onSelect };
+  const today = groups?.[0] && dayTag(groups[0].dateText) === "오늘" ? groups[0] : null, first = today;
+  const rest = (groups || []).slice(today ? 1 : 0), props = { isSelected, onSelect };
   const name = (group) => [dayTag(group.dateText), group.date].filter(Boolean).join(" ");
   return <section className="mb-3 grid gap-3 rounded-lg border border-signal bg-panel px-4 pt-4 pb-1 text-[13px]" aria-label="두 경기 추천">
     <h2 className="m-0 text-[16px] font-semibold">오늘의 두 경기 · 국내·아시아{first ? ` · ${name(first)}` : ""}</h2>
     {first ? <Day group={first} {...props} /> : <p className="m-0" role="status">{groups
-      ? "지금 살 수 있는 국내·아시아 경기가 같은 회차에 두 경기 이상 없습니다" : "최신 배당을 기다리고 있습니다"}</p>}
+      ? "오늘은 없음 · 적중확률 75% 이상인 국내·아시아 경기가 없습니다" : "최신 배당을 기다리고 있습니다"}</p>}
     {rest.length > 0 && <details><summary className="cursor-pointer font-semibold">다른 날짜와 회차 {rest.length}개 보기</summary>
       {rest.map((group) => <div key={group.key} className="mt-3 grid gap-2"><b>{name(group)}</b><Day group={group} {...props} /></div>)}</details>}
-    <details className="pick-more"><summary>고르는 기준과 과거 성적</summary><p className="m-0 text-ink3">같은 회차의 추천 픽 가운데 적중확률이 높은 두 경기입니다. 2024~2026년 자료로 다시 계산하면 조합은 평균 약 19%, 따로 사면 약 10%를 잃었습니다. 시작 30분 전부터는 픽을 바꾸지 않고, 배당이 달라지면 알려 드립니다</p></details>
+    <details className="pick-more"><summary>고르는 기준과 과거 성적</summary><p className="m-0 text-ink3">적중확률 75% 이상인 추천 픽만, 같은 회차에서 하루 두 경기까지 고릅니다. 2024~2026년 자료로 다시 계산하면 한 경기씩은 78.9% 맞았고, 두 경기가 모두 맞은 날은 62.9%였습니다. 배당이 낮아 따로 사면 평균 약 10%, 조합은 약 18%를 잃었습니다. 열흘 가운데 사흘은 기준을 넘는 경기가 없습니다. 시작 30분 전부터는 픽을 바꾸지 않고, 배당이 달라지면 알려 드립니다</p></details>
   </section>;
 }

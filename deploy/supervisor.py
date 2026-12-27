@@ -713,7 +713,7 @@ def _tipster_revision(name):
     primary=(row.get("pick_id"), row.get("observed_at"), row.get("event_type")) if row else None
     if name=="다종목 픽스터":
         reference=RuntimeDatabase().latest_event("public_tipster_market_observations")
-        previews=[RuntimeDatabase().latest_event(stream) for stream in ("newspim_ai_preview_v1","futurepick_public_pick_v1")]
+        previews=[RuntimeDatabase().latest_event(stream) for stream in ("absence_news_v1","futurepick_public_pick_v1")]
         extra=tuple((row.get("pick_id"),row.get("observed_at"),row.get("event_type")) for row in (reference,*previews) if row)
         if extra:return (primary,*extra)
     return primary

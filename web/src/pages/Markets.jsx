@@ -1163,7 +1163,6 @@ export function Game({ g: source, opts, wait, grades, lv, stale, generatedAt, ye
                   title={`${!locked && recommendation ? "경기 전 1픽 · " : ""}${oddsOption.market}${oddsOption.label ? ` ${oddsOption.label}` : ""} · ${oddsOption.선택} 배당`} />
               : <OddsChip label="판정" value={pendingLabel} />}
         </span>
-        {g.outside_preview && phase === "upcoming" && <span className="pregame-probability">외부 전망 · {g.outside_preview.publisher}: {g.outside_preview.team} 우세 (참고용 · 추천 계산에 쓰지 않음)</span>}
         {phase === "upcoming" && !disruption && <PickNotes game={g} pick={mainPick} frozen={Boolean(savedPick)} />}
         {!detailOnly && highlightedToday && evidence.summary && <span className="match-reason-preview"><b>경기력 근거</b> {evidence.summary}</span>}
         {votePolicy && !mainPick && !stale && !g._liveOddsChanged && <span className="pregame-probability">{voteSummary.text}{voteWithheld ? ` · ${tipsterWithholdLabel(voteInfo)}` : voteSummary.share !== null ? ` · 투표 ${(voteSummary.share * 100).toFixed(1)}% (지지율 · 예상 적중률 아님)` : ""}</span>}
@@ -1184,7 +1183,7 @@ export function Game({ g: source, opts, wait, grades, lv, stale, generatedAt, ye
         </section>}
         {pick && onSaveBet && <button type="button" className="pick-select-action" disabled={selected || stale || g._liveOddsChanged}
           onClick={() => onSaveBet(g, pick.o)}>{selected ? "✓ 선택 목록에 담김" : "이 픽을 선택 목록에 담기"}</button>}
-        {phase === "upcoming" && !disruption && <PickNotes game={g} pick={mainPick} frozen={Boolean(savedPick)} />}
+        {phase === "upcoming" && !disruption && <PickNotes game={g} pick={mainPick} frozen={Boolean(savedPick)} links />}
         <MarketCandidateComparison game={insightGame} options={opts}
           blocked={wait || stale || locked || g._liveOddsChanged === true}
           onSelect={onSaveBet ? (option) => onSaveBet(g, option) : undefined} />

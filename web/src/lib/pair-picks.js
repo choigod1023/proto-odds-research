@@ -5,6 +5,9 @@ import { decisionFrozen, gamePhase, scheduledAt } from "./match-status.js";
 export const HOME_LEAGUES = new Set(["KBL", "WKBL", "KBO", "NPB", "KOVO남", "KOVO여", "K리그1", "K리그2",
   "J1리그", "J1백년", "J2리그", "J2J3백년", "A리그", "ACLE", "ACL2", "남농EASL", "박신자컵", "남농아컵", "여농아컵"]);
 
+/** Picks below this chance are never offered as the day's games (info-research/twofold/floor25.py). */
+export const PAIR_FLOOR = 0.75;
+
 const teams = (game) => [game.sport, game.date, game.home, game.away].join("|");
 const floor2 = (value) => Math.floor(value * 100 + 1e-9) / 100;
 
@@ -21,10 +24,10 @@ const best = (rows) => {
   const seen = new Set();
   const legs = [...rows].sort((a, b) => b.probability - a.probability || a.start - b.start)
     .filter((row) => !seen.has(row.event) && seen.add(row.event)).slice(0, 2);
-  return legs.length === 2 ? pairValue(legs) : null;
+  return legs.length === 2 ? pairValue(legs) : legs.length === 1 ? { legs } : null;
 };
 
-/** The two likeliest recommended picks of each day and of each kickoff time, always from one round. */
+/** Up to two likeliest picks of each day, and pairs of each kickoff time, always from one round. */
 export function pairPicks(games, markets, now) {
   const days = new Map();
   for (const game of games || []) {
@@ -33,7 +36,7 @@ export function pairPicks(games, markets, now) {
       || start <= now || gamePhase(game, game._liveState, now) !== "upcoming") continue;
     // The last 30 minutes keep the frozen pick: later prices rarely change it and did not pick better.
     const main = decisionFrozen(game, now) ? savedGamePick(game) : gamePicks(game.options, game.sport)[0];
-    if (!main) continue;
+    if (!main || main.probability < PAIR_FLOOR) continue;
     const offer = markets?.[String(game.round)]?.[String(main.option.게임번호)];
     const date = String(game.date).slice(0, 5), key = `${date}|${game.round}`;
     if (!days.has(key)) days.set(key, { key, date, dateText: game.date, round: game.round, rows: [] });
@@ -46,7 +49,7 @@ export function pairPicks(games, markets, now) {
     const slots = [...new Set(rows.map((row) => row.start))].sort((a, b) => a - b)
       .flatMap((start) => {
         const pair = best(rows.filter((row) => row.start === start));
-        return pair ? [{ start, pair, sameAsDay: pair.legs.every((leg) => day.legs.includes(leg)) }] : [];
+        return pair?.legs.length === 2 ? [{ start, pair, sameAsDay: pair.legs.every((leg) => day.legs.includes(leg)) }] : [];
       });
     return [{ ...group, first: Math.min(...rows.map((row) => row.start)), day, slots }];
   }).sort((a, b) => a.first - b.first || Number(a.round) - Number(b.round));
