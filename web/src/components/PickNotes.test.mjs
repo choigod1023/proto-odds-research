@@ -19,8 +19,11 @@ test("a frozen pick stays put while the note reports the new price and the outsi
     assert.match(flipped, /홈 1\.50배 → 2\.10배/);
     assert.match(flipped, /지금 배당으로는 승패 원정 · 1\.60배/);
     assert.match(flipped, /퓨처픽: 가 승 · 우리 픽과 반대/);
-    const absent = { absences: [{ team: "서울SK", player: "김가상", publisher: "루키", url: "https://www.rookie.co.kr/news/articleView.html?idxno=1", at: "12.25 14:00" }] };
-    assert.match(show(absent), /결장 보도[\s\S]*서울SK 김가상 · 12\.25 14:00 루키/);
+    const absent = { absences: [{ team: "서울SK", player: "김가상", publisher: "루키", url: "https://www.rookie.co.kr/news/articleView.html?idxno=1", at: "12.25 14:00" },
+      { team: "서울SK", player: "박시험", status: "출전 불투명", publisher: "K-lineup", url: "https://klineup.com/kbl", at: "12.24 10:00" },
+      { team: "서울삼성", player: "최견본", status: "결장", publisher: "K-lineup", url: "https://klineup.com/kbl", at: "12.25 09:00" }] };
+    assert.match(show(absent), /결장 보도[\s\S]*서울SK: 김가상, 박시험\(불투명\)서울삼성: 최견본출처 루키 12\.25 14:00, K-lineup 12\.25 09:00/);
+    assert.match(show({ absences: ["12.31 23:00", "01.01 10:00"].map((at) => ({ ...absent.absences[1], player: at, at })) }), /K-lineup 01\.01 10:00/);
     const html = (links) => renderToStaticMarkup(createElement(PickNotes, { game: { sport: "bk", ...absent }, pick, links }));
     assert.match(html(true), /href="https:\/\/www\.rookie\.co\.kr/);
     assert.doesNotMatch(html(false), /<a /);

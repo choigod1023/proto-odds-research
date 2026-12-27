@@ -11,6 +11,7 @@ import re
 import sqlite3
 import time
 
+from absence_tracker import CURRENT, for_game
 from korean_team_names import TEAMS
 from public_tipster_votes import KST, MAX_PAGE_BYTES, fetch, kickoff, stamp
 
@@ -158,8 +159,16 @@ def collect(db, session, fixtures=None):
     return summary
 
 
-def attach(document, rows):
-    """List reported absences on each upcoming match card. Returns how many cards changed."""
+def _same(tracked, reported):
+    return tracked == reported or reported in tracked.split() or tracked.replace(" ", "") == reported
+
+
+def attach(document, rows, tracker=None, now=None):
+    """List reported absences on each upcoming match card. Returns how many cards changed.
+
+    The tracker says who is out now, so its word on a player beats an older article.
+    """
+    now = now or datetime.now(timezone.utc)
     rows, changed = sorted(rows, key=lambda row: row["published_at"]), 0
     for game in document.get("live") or []:
         if game.get("league") not in TEAMS:
@@ -168,14 +177,16 @@ def attach(document, rows):
             start = kickoff(game)
         except (KeyError, TypeError, ValueError):
             continue
-        latest = {}
+        tracked, latest = for_game(tracker, game, now) or [], {}
         for row in rows:
             published = datetime.fromisoformat(row["published_at"])
             if row["league"] == game["league"] and row["team"] in (game["home"], game["away"]) and published < start <= published + VALID:
+                if any(item["team"] == row["team"] and _same(item["player"], row["player"]) for item in tracked):
+                    continue
                 latest[row["team"], row["player"]] = {
-                    **{key: row[key] for key in ("team", "player", "publisher")}, "url": row["source_url"],
+                    **{key: row[key] for key in ("team", "player", "publisher")}, "status": "결장", "url": row["source_url"],
                     "at": published.astimezone(KST).strftime("%m.%d %H:%M")}
-        value = list(latest.values())[-8:]
+        value = [item for item in tracked if item["status"] != "복귀"] + list(latest.values())[-8:]
         if (game.get("absences") or []) != value:
             game["absences"] = value
             changed += 1
@@ -189,6 +200,7 @@ def attach_recent(document):
         return 0
     try:
         since = (datetime.now(timezone.utc) - timedelta(days=5)).isoformat()
-        return attach(document, list(RuntimeDatabase().iter_events(STREAM, since=since)))
+        db = RuntimeDatabase()
+        return attach(document, list(db.iter_events(STREAM, since=since)), db.get_document(CURRENT))
     except (OSError, ValueError, TypeError, KeyError, sqlite3.Error):
         return 0

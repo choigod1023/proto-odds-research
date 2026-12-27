@@ -457,7 +457,7 @@ def main():
         db = RuntimeDatabase()
         summary = collect(db, session)
         previews_ok = False
-        for name in ("absence_news", "futurepick_previews"):
+        for name in ("absence_news", "absence_tracker", "futurepick_previews"):
             try:
                 previews = importlib.import_module(name).collect(db, session, read_fixtures(db))
                 previews_ok = previews_ok or not previews["errors"]

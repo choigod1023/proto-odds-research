@@ -69,6 +69,6 @@ def test_a_report_marks_only_that_teams_match_within_three_days():
     past = dict(GAME, date="12.25(금) 13:00")
     document = {"live": [dict(GAME), late, other, past]}
     assert mod.attach(document, rows) == 1 and mod.attach(document, rows) == 0
-    assert document["live"][0]["absences"] == [{"team": "서울SK", "player": "김가상", "publisher": "루키", "url": URL, "at": "12.25 14:00"}]
+    assert document["live"][0]["absences"] == [{"team": "서울SK", "player": "김가상", "publisher": "루키", "status": "결장", "url": URL, "at": "12.25 14:00"}]
     assert not any("absences" in game for game in document["live"][1:])
     assert mod.attach(document, []) == 1 and document["live"][0]["absences"] == []
