@@ -160,6 +160,7 @@ class PredictionLedger:
 
     # Offline verifiers build an instance without __init__ and read whole records.
     _compact = False
+    _newest_features = None
 
     def __init__(
         self,
@@ -169,6 +170,7 @@ class PredictionLedger:
         lock_timeout: float = 5.0,
         stale_lock_after: float = 120.0,
         compact: bool = False,
+        newest_features: Callable[[Mapping[str, Any]], Mapping[str, Any]] | None = None,
     ) -> None:
         self.path = Path(path)
         self.lock_path = self.path.with_name(self.path.name + ".lock")
@@ -183,6 +185,8 @@ class PredictionLedger:
             from runtime_db import RuntimeDatabase
             self._database = RuntimeDatabase()
         self._compact = compact and self._database is not None
+        # What a compact reader still needs from the features of the newest revision.
+        self._newest_features = newest_features if self._compact else None
 
     def append_prediction(
         self,
@@ -588,7 +592,7 @@ class PredictionLedger:
                         f"settlement predates kickoff at line {line_number}"
                     )
             previous_hash = claimed_hash
-            verified.append(record)
+            verified.append(self.released(record))
             if self._compact and record.get("record_type") == "prediction":
                 # Same order as prediction_runtime._latest_predictions.
                 as_of, position = _parse_time(record["as_of"], "as_of"), line_number - 1
@@ -601,6 +605,12 @@ class PredictionLedger:
                         (key, value) for key, value in verified[position].items() if key not in _BULKY)
         return verified
 
+    def released(self, record: dict[str, Any]) -> dict[str, Any]:
+        """Drop already hashed features that no reader of this ledger uses."""
+        if self._newest_features is None or "features" not in record:
+            return record
+        return _Superseded({**record, "features": self._newest_features(record["features"])})
+
     def _write_line(self, record: Mapping[str, Any]) -> None:
         self._write_records([record])
 
@@ -611,7 +621,7 @@ class PredictionLedger:
         if self._database is not None:
             self._database.mirror_prediction_records(records)
             if hasattr(self._session, "records"):
-                self._session.records.extend(records)
+                self._session.records.extend(map(self.released, records))
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         payload = "".join(
