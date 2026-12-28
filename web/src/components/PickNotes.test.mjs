@@ -19,6 +19,10 @@ test("a frozen pick stays put while the note reports the new price and the outsi
     assert.match(flipped, /홈 1\.50배 → 2\.10배/);
     assert.match(flipped, /지금 배당으로는 승패 원정 · 1\.60배/);
     assert.match(flipped, /퓨처픽: 가 승 · 우리 픽과 반대/);
+    const now = { option: rows(2.1, 1.6)[1], probability: .568 };
+    const swapped = renderToStaticMarkup(createElement(PickNotes, { game: { sport: "bk", _lateOptions: rows(2.1, 1.6) }, pick: now, frozen: true, replaced: pick })).replace(/<[^>]*>/g, "");
+    assert.match(swapped, /픽을 바꿨습니다30분 전: 승패 홈 · 1\.50배지금: 승패 원정 · 1\.60배 · 적중확률 56\.8%성적은 30분 전 픽/);
+    assert.doesNotMatch(swapped, /픽을 정한 뒤 배당이/);
     const absent = { absences: [{ team: "서울SK", player: "김가상", publisher: "루키", url: "https://www.rookie.co.kr/news/articleView.html?idxno=1", at: "12.25 14:00" },
       { team: "서울SK", player: "박시험", status: "출전 불투명", publisher: "K-lineup", url: "https://klineup.com/kbl", at: "12.24 10:00" },
       { team: "서울삼성", player: "최견본", status: "결장", publisher: "K-lineup", url: "https://klineup.com/kbl", at: "12.25 09:00" }] };

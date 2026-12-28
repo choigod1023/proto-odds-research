@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { gamePicks, lateChange, savedGamePick, tipsterStance } from "./game-pick.js";
+import { gamePicks, lateChange, livePick, savedGamePick, tipsterStance } from "./game-pick.js";
 
 const rows = (no, market, label, line, names, prices, scope) => names.map((선택, i) => ({ 게임번호: no, market, label, line,
   n_way: names.length, 선택, 배당: prices[i], selection_id: `s${no}${i}`, offer_id: `o${no}${i}`,
@@ -36,6 +36,24 @@ test("a frozen pick only reports what moved", () => {
   assert.equal(lateChange(saved, at(1.7, 1.78, "H -7.5"), "bk").line, "H -7.5");
   assert.equal(lateChange(saved, [], "bk"), null);
   assert.equal(lateChange(null, pair, "bk"), null);
+});
+test("before the start the pick follows a clear lead at today's prices", () => {
+  const pair = options.slice(0, 2), saved = { option: { ...pair[0], 배당: 1.7 }, probability: .55 };
+  const at = (home, away, more = []) => [...pair.map((row, i) => ({ ...row, 배당: [home, away][i] })), ...more];
+  assert.equal(livePick(saved, at(1.7, 2.05), "bk"), null);
+  assert.equal(livePick(saved, at(1.88, 1.85), "bk"), null); // under one point ahead
+  assert.equal(livePick(saved, at(1.9, 1.8), "bk").option.선택, "원정");
+  const total = (over) => rows("3", "언더오버", "U 160.5", 160.5, ["언더", "오버"], [2.4, over], "full:total_half");
+  assert.equal(livePick(saved, at(1.7, 2.05, total(1.45)), "bk").option.선택, "오버");
+  assert.equal(livePick(saved, at(1.7, 2.05, total(1.98)), "bk"), null);
+});
+test("a moved line replaces the saved pick and missing prices keep it", () => {
+  const pair = options.slice(2, 4), saved = { option: { ...pair[0] }, probability: .51 };
+  const moved = pair.map((row) => ({ ...row, label: "H -7.5", line: -7.5 }));
+  assert.equal(livePick(saved, moved, "bk").option.label, "H -7.5");
+  assert.equal(livePick(saved, options.slice(0, 2), "bk"), null); // the saved product is gone
+  assert.equal(livePick(saved, [], "bk"), null);
+  assert.equal(livePick(null, pair, "bk"), null);
 });
 test("the outside source is compared on the same product and line only", () => {
   const side = (selection, line = -5.5, market = "핸디캡") => ({ sides: [{ market, selection, line }] });

@@ -81,6 +81,28 @@ export function lateChange(saved, latest, sport) {
   return change.moved || change.line !== null || change.next ? change : null;
 }
 
+const SWITCH = 0.01;
+
+/**
+ * The pick to show between T-30 and the start when prices no longer favour the saved one, else null.
+ * A lead under one point is ignored so near-even picks do not flip back and forth. Grading keeps the saved pick.
+ */
+export function livePick(saved, latest, sport) {
+  if (!saved || !latest?.length) return null;
+  const { option } = saved;
+  const rows = latest.filter((row) => String(row.게임번호) === String(option.게임번호) && row.market === option.market);
+  const index = rows.findIndex((row) => row.선택 === option.선택);
+  const next = gamePicks(latest, sport)[0];
+  if (index < 0 || !next) return null;
+  // The saved line is off sale once it moves, so today's best pick replaces it.
+  if ((rows[index].label || "") !== (option.label || "")) return next;
+  if (next.option.market === option.market && next.option.선택 === option.선택
+    && (next.option.label || "") === (option.label || "")) return null;
+  const prices = rows.map((row) => row.배당);
+  if (prices.some((price) => !Number.isFinite(price) || price <= 1)) return null;
+  return next.probability - fairProbability(prices, index, sport) >= SWITCH - 1e-9 ? next : null;
+}
+
 /** Whether the outside source backs our pick on the same product. Mirror of futurepick_previews.agreement. */
 export function tipsterStance(outside, option) {
   const sides = new Set((outside?.sides || []).filter((side) => side.market === option?.market

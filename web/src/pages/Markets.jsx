@@ -14,7 +14,7 @@ import MatchDetailHeader from "../components/MatchDetailHeader.jsx";
 import MatchUpdateNotice from "../components/MatchUpdateNotice.jsx";
 import { outcomeDisplayLabel } from "../lib/match-refresh-notice.js";
 import PregameRecommendation, { FeaturedPickPerformance, GamePickPerformance } from "../components/PregameRecommendation.jsx";
-import { gamePicks, savedGamePick } from "../lib/game-pick.js";
+import { gamePicks, livePick, savedGamePick } from "../lib/game-pick.js";
 import PairPicks from "../components/PairPicks.jsx";
 import { awaitingOdds } from "../lib/awaiting-odds.js";
 import { HOME_LEAGUES, pairPicks } from "../lib/pair-picks.js";
@@ -186,13 +186,14 @@ export default function Markets() {
       // 저장 파일에 과거의 재계산 표식이 남아 있어도 T-30 이후에는 사전 결정을
       // 그대로 고정한다. 라이브 중 "재계산 대기"로 되돌아가면 안 된다.
       const frozenGame = frozen
-        ? { ...repriced, _decisionFrozen: true, _liveOddsChanged: false, _lateOptions: repricedGames.get(game)?.options }
+        ? { ...repriced, _decisionFrozen: true, _liveOddsChanged: false, _lateOptions: repricedGames.get(game)?.options,
+          _lateAt: liveOdds?.generated_at || null }
         : repriced;
       return liveState ? { ...frozenGame, _liveState: liveState, _liveStarted: true,
         _liveFeedAt: liveFeed?.generated_at || null } : frozenGame;
     });
     return { ...d, live: merge(d.live), past: merge(d.past) };
-  }, [d, repricedGames, liveIndex, liveFeed?.generated_at, freezeClock]);
+  }, [d, repricedGames, liveIndex, liveFeed?.generated_at, liveOdds?.generated_at, freezeClock]);
 
   if (picksChecked && !synchronized) return <Shell><Empty>
     <p role="alert">서버 응답이 늦어지고 있습니다. 5초마다 자동으로 다시 불러옵니다.</p>
@@ -993,7 +994,10 @@ export function Game({ g: source, opts, wait, grades, lv, stale, generatedAt, ye
   const voteWithheld = votePolicy && (voteInfo?.status !== "applied" || g.decision_snapshot?.action === "withhold");
   const picks = locked || wait || stale || predictionUnavailable || g._liveOddsChanged || lv?.cancelled || lv?.postponed
     ? [] : gamePicks(g.options, g.sport);
-  const mainPick = picks[0] || savedPick;
+  // 30분 전부터 시작 전까지는 지금 배당으로 픽을 바꿔 보여 준다. 채점은 계속 savedPick으로 한다.
+  const switched = savedPick && !started && !wait && !lv?.cancelled && !lv?.postponed && !isLiveFeedDelayed(g._lateAt)
+    ? livePick(savedPick, g._lateOptions, g.sport) : null;
+  const mainPick = picks[0] || switched || savedPick;
   const displayedOption = mainPick ? mainPick.option : voteWithheld ? null : (locked && saved?.option)
     || (!started ? (votePolicy ? resolveDecisionOption(g) : todayOption || prediction?.option) : null) || null;
   const pick = displayedOption ? {
@@ -1072,8 +1076,8 @@ export function Game({ g: source, opts, wait, grades, lv, stale, generatedAt, ye
         probabilityLabel={mainPick ? "배당 기준 적중확률" : votePolicy ? "배당 기반 시장확률" : undefined}
         pass={pass} predictionTitle={mainPick ? "전 마켓 예측 픽" : votePolicy ? (voteWithheld ? tipsterWithholdLabel(voteInfo) : isMarketFallback(voteInfo) ? "시장 확률 기준 · 픽스터 없음" : "픽스터 투표") : undefined}
         status={disruption || (playing ? `LIVE · ${lv?.status_text || "진행 중"}` : gameStatusLabel(g, lv))} option={pick?.o}
-        openingProbability={voteWithheld && !mainPick ? null : locked ? openingProbability : currentProbability}
-        estimate={liveProbability} message={probabilityMessage} capturedAt={saved?.capturedAt}
+        openingProbability={voteWithheld && !mainPick ? null : locked && !switched ? openingProbability : currentProbability}
+        estimate={liveProbability} message={probabilityMessage} capturedAt={switched ? g._lateAt : saved?.capturedAt}
         recommended={highlightedToday} outcome={outcome} selected={selectedForGame.length > 0}
         recommendation={recommendation && <PregameRecommendation recommendation={recommendation} />}
         marketPicks={picks.length ? <OtherPicks picks={picks.slice(1)} isSelected={(option) => selections.some((item) => item.key === selectionKey(g, option))}
@@ -1163,7 +1167,7 @@ export function Game({ g: source, opts, wait, grades, lv, stale, generatedAt, ye
                   title={`${!locked && recommendation ? "경기 전 1픽 · " : ""}${oddsOption.market}${oddsOption.label ? ` ${oddsOption.label}` : ""} · ${oddsOption.선택} 배당`} />
               : <OddsChip label="판정" value={pendingLabel} />}
         </span>
-        {phase === "upcoming" && !disruption && <PickNotes game={g} pick={mainPick} frozen={Boolean(savedPick)} />}
+        {phase === "upcoming" && !disruption && <PickNotes game={g} pick={mainPick} frozen={Boolean(savedPick)} replaced={switched && savedPick} />}
         {!detailOnly && highlightedToday && evidence.summary && <span className="match-reason-preview"><b>경기력 근거</b> {evidence.summary}</span>}
         {votePolicy && !mainPick && !stale && !g._liveOddsChanged && <span className="pregame-probability">{voteSummary.text}{voteWithheld ? ` · ${tipsterWithholdLabel(voteInfo)}` : voteSummary.share !== null ? ` · 투표 ${(voteSummary.share * 100).toFixed(1)}% (지지율 · 예상 적중률 아님)` : ""}</span>}
         {!detailOnly && phase === "upcoming" && !recommendation && !mainPick && pick && !stale && !g._liveOddsChanged && <span className="pregame-probability">{votePolicy ? "배당 기반 시장확률" : locked ? "경기 전 확률" : hybridApplied ? "혼합 모델 확률" : "배당 기준 확률"} {locked ? (Number.isFinite(openingProbability) ? pct(openingProbability) : "기록 없음") : pct(currentProbability)} · {locked ? "경기 전 예상" : hybridApplied ? "시장 90% + 픽스터 10% · 수익성 미검증" : "현재 배당 기준"}</span>}
@@ -1183,7 +1187,7 @@ export function Game({ g: source, opts, wait, grades, lv, stale, generatedAt, ye
         </section>}
         {pick && onSaveBet && <button type="button" className="pick-select-action" disabled={selected || stale || g._liveOddsChanged}
           onClick={() => onSaveBet(g, pick.o)}>{selected ? "✓ 선택 목록에 담김" : "이 픽을 선택 목록에 담기"}</button>}
-        {phase === "upcoming" && !disruption && <PickNotes game={g} pick={mainPick} frozen={Boolean(savedPick)} links />}
+        {phase === "upcoming" && !disruption && <PickNotes game={g} pick={mainPick} frozen={Boolean(savedPick)} replaced={switched && savedPick} links />}
         <MarketCandidateComparison game={insightGame} options={opts}
           blocked={wait || stale || locked || g._liveOddsChanged === true}
           onSelect={onSaveBet ? (option) => onSaveBet(g, option) : undefined} />

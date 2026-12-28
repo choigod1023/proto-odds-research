@@ -6,16 +6,25 @@ const STANCE = { agree: "우리 픽과 같음", oppose: "우리 픽과 반대" }
 /** "MM.DD HH:mm" stamps carry no year, so January follows December. */
 const isLater = (a, b) => Math.abs(parseInt(a, 10) - parseInt(b, 10)) > 6 ? a < b : a > b;
 
-/** The frozen pick against the price now, reported absences, and where the outside source stands. Links only outside a button. */
-export default function PickNotes({ game, pick, frozen = false, links = false }) {
+const name = ({ option }) => `${option.market}${option.label ? ` ${option.label}` : ""} ${option.선택} · ${odds(option.배당)}배`;
+
+/** The T-30 pick against the price now, reported absences, and where the outside source stands. Links only outside a button.
+ *  `replaced` is the T-30 pick when `pick` has taken its place. */
+export default function PickNotes({ game, pick, frozen = false, links = false, replaced = null }) {
   if (!pick) return null;
-  const late = frozen ? lateChange(pick, game._lateOptions, game.sport) : null;
+  const late = frozen && !replaced ? lateChange(pick, game._lateOptions, game.sport) : null;
   const absences = game.absences || [];
   // One line per page, stamped with its latest update.
   const sources = Object.values(absences.reduce((all, row) => (!all[row.url] || isLater(row.at, all[row.url].at) ? { ...all, [row.url]: row } : all), {}));
   const stance = tipsterStance(game.outside_picks, pick.option);
-  if (!late && !game.outside_picks && !absences.length) return null;
+  if (!late && !replaced && !game.outside_picks && !absences.length) return null;
   return <span className="grid gap-1 text-[12px]">
+    {replaced && <span className="rounded border border-amber-400 bg-amber-50 px-2 py-1 text-amber-950" role="status">
+      <b>배당이 바뀌어 픽을 바꿨습니다</b>
+      <span className="tnum block">30분 전: {name(replaced)}</span>
+      <span className="tnum block">지금: {name(pick)} · 적중확률 {pct(pick.probability)}</span>
+      <span className="block">성적은 30분 전 픽으로 기록합니다</span>
+    </span>}
     {late && <span className="rounded border border-amber-400 bg-amber-50 px-2 py-1 text-amber-950" role="status">
       <b>픽을 정한 뒤 배당이 바뀌었습니다</b>
       {late.moved && <span className="tnum block">{pick.option.선택} {odds(late.from)}배 → {odds(late.to)}배</span>}

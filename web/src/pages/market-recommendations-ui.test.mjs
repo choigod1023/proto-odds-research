@@ -85,6 +85,20 @@ test('the pregame pick area includes winner, handicap and total in the card and 
   const graded=renderToStaticMarkup(createElement(Game,{...props,g:{...g,status:'정산',score:[1,0],game_pick_record:gamePick}})).replace(/<[^>]*>/g,'');
   assert.match(graded,/적중실패 · 핸디캡 H -1\.5 핸디홈/);
   assert.match(graded,/당시 배당 1\.80배/);
+  // 시작 전에는 지금 배당을 따라 픽이 바뀌고, 시작했거나 배당 자료가 오래됐으면 30분 전 픽을 쓴다.
+  const pending={...gamePick,result:undefined}, late=g.options.map(o=>o.게임번호==='3'?{...o,배당:o.선택==='핸디원정'?1.3:3.1}:o);
+  const card=(time,changes={},extra={})=>{Date.now=()=>Date.parse(time);
+    return renderToStaticMarkup(createElement(Game,{...props,...extra,g:{...g,game_pick_record:pending,_decisionFrozen:true,_lateOptions:late,_lateAt:'2099-09-06T08:44:00Z',...changes}}))
+      .replace(/<[^>]*>/g,' ').replace(/\s+/g,' ');};
+  for(const detailOnly of [false,true]){
+    const swapped=card('2099-09-06T08:45:00Z',{},{detailOnly});
+    assert.match(swapped,/배당이 바뀌어 픽을 바꿨습니다 30분 전: 핸디캡 H -1\.5 핸디홈 · 1\.80배 지금: 핸디캡 H -1\.5 핸디원정 · 1\.30배/);
+    if(!detailOnly) assert.match(swapped,/추천 · 핸디캡 H -1\.5 핸디원정 1\.30배/);
+  }
+  assert.match(card('2099-09-06T08:45:00Z',{_lateAt:'2099-09-06T08:30:00Z'}),/추천 · 핸디캡 H -1\.5 핸디홈 1\.80배/);
+  const started=card('2099-09-06T09:01:00Z',{_lateAt:'2099-09-06T09:00:30Z'});
+  assert.match(started,/추천 · 핸디캡 H -1\.5 핸디홈 1\.80배/);
+  assert.doesNotMatch(started,/픽을 바꿨습니다/);
   const passed = {...record, market_recommendations: {...record.market_recommendations,
     items:[{...item, recommendation_status:'pass', automatic_recommendation:false}]}};
   const passHtml = renderToStaticMarkup(createElement(Game,{...props,detailOnly:true,g:{...g,market_prediction_record:passed,
