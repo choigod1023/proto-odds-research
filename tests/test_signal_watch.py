@@ -16,11 +16,11 @@ def db(tmp_path):
 
 
 def add(db, at, result="경기전", number="0001", sport="bk", league="KBL", family="언더오버", label="U 160.5",
-        odds=(1.8, 1.76), home="서울SK", away="서울삼성", when="12.30(수) 19:00"):
+        odds=(1.8, 1.76), home="서울SK", away="서울삼성", when="12.30(수) 19:00", n_way=2):
     with db.transaction() as connection:
         connection.execute("""INSERT INTO odds_snapshots (observed_at,season,round,game_no,sport,league,market_family,n_way,market_label,home,away,date_text,odds_json,result)
-                              VALUES (?,2026,154,?,?,?,?,2,?,?,?,?,?,?)""",
-                           (f"2026-12-{at}:00+00:00", number, sport, league, family, label, home, away, when, json.dumps(odds), result))
+                              VALUES (?,2026,154,?,?,?,?,?,?,?,?,?,?,?)""",
+                           (f"2026-12-{at}:00+00:00", number, sport, league, family, n_way, label, home, away, when, json.dumps(odds), result))
 
 
 def scored(db):
@@ -110,3 +110,23 @@ def test_the_verdict_uses_the_first_matches_only_and_counts_a_match_once():
     rows.append(observation(119, True))
     assert mod.summary(name, rows)["verdict"] == "beats_price"
     assert mod.summary(name, rows + [observation(200 + index, False) for index in range(500)])["verdict"] == "beats_price"
+
+
+@pytest.mark.parametrize("league,name", [("KBO", "korea_japan_one_run"), ("NPB", "korea_japan_one_run"), ("MLB", "mlb_one_run")])
+@pytest.mark.parametrize("result,won", [("①", True), ("홈승", False), ("홈패", False)])
+def test_a_one_run_game_is_scored_on_the_middle_price(db, result, won, league, name):
+    game = dict(sport="bs", league=league, family="승①패", label="승①패", odds=(2.45, 3.2, 2.33), n_way=3)
+    add(db, "30T00:00", **game)
+    add(db, "30T12:00", result, **game)
+    assert scored(db) == [(name, 1, won)]
+    stored = db.get_document(mod.DOCUMENT)["rows"][0]
+    assert stored["odds"] == 3.2
+    assert stored["chance"] == round(mod.shin([2.45, 3.2, 2.33])[1], 4)
+
+
+def test_other_three_way_products_and_leagues_are_not_scored_as_one_run_games(db):
+    for number, league, family in (("0001", "KBL", "승⑤패"), ("0002", "WBC", "승①패"), ("0003", "K리그1", "승무패")):
+        game = dict(number=number, sport="bs", league=league, family=family, label=family, odds=(2.4, 3.2, 2.4), n_way=3)
+        add(db, "30T00:00", **game)
+        add(db, "30T12:00", "홈승", **game)
+    assert scored(db) == []
