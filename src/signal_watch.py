@@ -1,10 +1,16 @@
-"""Do three fixed signals keep beating the Proto price on matches nobody has looked at yet?
+"""Do five fixed signals keep beating the Proto price on matches nobody has looked at yet?
 
-They came out of the 2026-12-28 study as the only leads worth following, and none
+Three came out of the 2026-12-28 study as the only leads worth following, and none
 survived correction for the number of ideas tried. The rules and SINCE (the first
 day after the study's data) were fixed before any later result was read. Each
 signal gets one verdict, on its first NEEDED matches, so watching the score
 cannot create a finding. Reference only: nothing here reaches a probability or a pick.
+
+The one-run signals were added on 2026-12-28, after the season, so their first match is
+in 2027. The middle price of 승①패 (a one-run game) hit 2.5 points more often than its
+price said over 9,826 past games, yet still lost 6.7% per bet. It was first spotted on
+most of that data, so only new games can settle it. Hits stay near 29%. MLB has its own
+verdict because it showed the larger edge and would otherwise decide Korea and Japan too.
 """
 from datetime import datetime, timedelta, timezone
 import json
@@ -21,8 +27,12 @@ SINCE = "2026-12-16T15:00:00"  # Midnight on 17 December in Korea.
 CUTOFF = timedelta(minutes=30)  # Picks are fixed 30 minutes before the start.
 ABANDON = timedelta(days=10)  # A product with no result by then was cancelled.
 MOVE = .12  # Log-odds; about three points of probability near an even price.
-NEEDED = {"women_volleyball_under": 120, "basketball_line_move": 200, "football_price_move": 200}
+# One-run counts give about 80% power for the 2025-26 edges: 2.4 points (KBO, NPB) and 3.4 (MLB).
+NEEDED = {"women_volleyball_under": 120, "basketball_line_move": 200, "football_price_move": 200,
+          "korea_japan_one_run": 3000, "mlb_one_run": 1500}
 RESULTS = {"핸디승": 0, "핸디패": 1, "언더": 0, "오버": 1}
+ONE_RUN, ONE_RUN_RESULTS = "승①패", {"홈승": 0, "①": 1, "홈패": 2}
+ONE_RUN_LEAGUES = ("KBO", "NPB", "MLB")
 
 
 def start_of(text, seen):
@@ -45,8 +55,8 @@ def number(label):
     return float(found.group()) if found else None
 
 
-def chance(sport, odds):
-    return (multiplicative if sport == "bk" else shin)(list(odds))[0]
+def chance(sport, odds, side=0):
+    return (multiplicative if sport == "bk" else shin)(list(odds))[side]
 
 
 def log_odds(value):
@@ -54,7 +64,9 @@ def log_odds(value):
 
 
 def signal(product):
-    """(signal name, side 0 or 1) the rules point at, or None. Side 0 is the home handicap or under."""
+    """(signal name, side) the rules point at, or None. Side 0 is the home handicap or under."""
+    if product["family"] == ONE_RUN:
+        return "mlb_one_run" if product["league"] == "MLB" else "korea_japan_one_run", 1
     if product["league"] == "KOVO여" and product["family"] == "언더오버":
         return "women_volleyball_under", 0
     if product["sport"] == "bk":
@@ -74,9 +86,10 @@ def follow(products, row):
     """Apply one stored row; return a scored observation when it settles a product."""
     key = f"{row['season']}|{row['round']}|{row['game_no']}"
     seen, product = datetime.fromisoformat(row["observed_at"]), products.get(key)
+    results = ONE_RUN_RESULTS if row["market_family"] == ONE_RUN else RESULTS
     if row["result"] == "경기전":
         start, odds = start_of(row["date_text"], seen), json.loads(row["odds_json"] or "[]")
-        if not start or seen > start - CUTOFF or len(odds) != 2 or min(odds) <= 1:
+        if not start or seen > start - CUTOFF or len(odds) != len(set(results.values())) or min(odds) <= 1:
             return None
         label = row["market_label"]
         if not product:
@@ -88,17 +101,16 @@ def follow(products, row):
             product.update(odds=odds, changes=product["changes"] + 1)
         product.update(home=row["home"], away=row["away"], start=start.isoformat())
         return None
-    if not product or row["result"] not in RESULTS:
+    if not product or row["result"] not in results:
         return None  # Never on sale while we watched, or still being played.
     del products[key]
     if row["market_label"] != product["label"] or not (found := signal(product)):
         return None  # The line changed after our cutoff, so this result is for another bet.
     name, side = found
-    won = RESULTS[row["result"]] == side
-    fair = chance(product["sport"], product["odds"])
+    won = results[row["result"]] == side
     return {"signal": name, "match": "|".join((product["league"], product["home"], product["away"], product["start"])),
             "family": product["family"], "label": product["label"], "side": side, "odds": product["odds"][side],
-            "chance": round(fair if side == 0 else 1 - fair, 4), "won": won}
+            "chance": round(chance(product["sport"], product["odds"], side), 4), "won": won}
 
 
 def summary(name, rows):
@@ -129,8 +141,8 @@ def collect(db, session=None, fixtures=None):
     with db.connect() as connection:
         for row in connection.execute(
                 f"""SELECT id,observed_at,season,round,game_no,sport,league,market_family,market_label,home,away,date_text,odds_json,result
-                    FROM odds_snapshots WHERE {where} AND n_way=2 AND market_family IN ('핸디캡','언더오버')
-                    AND (sport IN ('bk','sc') OR league='KOVO여') ORDER BY {'id' if cursor else 'observed_at,id'}""", (value,)):
+                    FROM odds_snapshots WHERE {where} AND ((n_way=2 AND market_family IN ('핸디캡','언더오버') AND (sport IN ('bk','sc') OR league='KOVO여'))
+                         OR (n_way=3 AND market_family='{ONE_RUN}' AND league IN {ONE_RUN_LEAGUES})) ORDER BY {'id' if cursor else 'observed_at,id'}""", (value,)):
             cursor = max(cursor, row["id"])
             if scored := follow(products, row):
                 rows.append(scored)
