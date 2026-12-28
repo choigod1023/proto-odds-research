@@ -257,6 +257,25 @@ def _latest_predictions(records: list[dict[str, Any]]) -> dict[str, dict[str, An
     return latest
 
 
+def _projection_features(features: Mapping[str, Any]) -> dict[str, Any]:
+    """The part of a recorded revision's features that projections and settlement read.
+
+    Everything else, mostly player context and option rows, is only compared when
+    the fixture gets a new revision; `PredictionLedger.full` reads it back then.
+    """
+    features = features or {}
+    comparison = features.get("model_comparison") or {}
+    return {
+        "fixture": features.get("fixture"),
+        "model_comparison": {
+            "capture_kind": comparison.get("capture_kind"),
+            "learned_candidates": {
+                name: arm for name, arm in (comparison.get("learned_candidates") or {}).items()
+                if isinstance(arm, Mapping) and arm.get("status") == "available"},
+        },
+    }
+
+
 def _revision_signature(
     *,
     event_id: str,
@@ -312,7 +331,8 @@ class PredictionRuntime:
         *,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
-        self.ledger = PredictionLedger(path, clock=clock, compact=True)
+        self.ledger = PredictionLedger(path, clock=clock, compact=True,
+                                       newest_features=_projection_features)
         # A refresh can evaluate hundreds of markets. Reading and verifying the
         # complete JSONL hash chain for every game made that loop quadratic and
         # kept picks_v2.json stale for many minutes. A runtime is single-use in
@@ -335,11 +355,12 @@ class PredictionRuntime:
     def _remember(self, result: AppendResult) -> None:
         if not result.appended:
             return
-        self._cached_records().append(result.record)
-        if result.record.get("record_type") == "prediction":
-            self._cached_latest()[result.record["event_id"]] = result.record
-        elif result.record.get('record_type') == 'settlement' and self._settlement_cache is not None:
-            self._settlement_cache[result.record['snapshot_id']] = result.record
+        record = self.ledger.released(result.record)
+        self._cached_records().append(record)
+        if record.get("record_type") == "prediction":
+            self._cached_latest()[record["event_id"]] = record
+        elif record.get('record_type') == 'settlement' and self._settlement_cache is not None:
+            self._settlement_cache[record['snapshot_id']] = record
 
     def _cached_settlements(self):
         if self._settlement_cache is None:
@@ -350,10 +371,12 @@ class PredictionRuntime:
     @contextmanager
     def settlement_session(self):
         """Read/merge/write one current state under the existing process lock."""
+        # Release the previous view first: two copies of the ledger do not fit.
+        self._record_cache = None
+        self._latest_cache = None
+        self._settlement_cache = None
         with self.ledger.verified_session():
             self._record_cache = self.ledger.records()
-            self._latest_cache = None
-            self._settlement_cache = None
             yield
 
     @staticmethod
@@ -420,7 +443,7 @@ class PredictionRuntime:
                 input_revision_hash=existing.get("input_revision_hash"),
                 predictions=existing.get("predictions") or {},
                 model=existing.get("model") or {},
-                features=existing.get("features") or {},
+                features=self.ledger.full(existing).get("features") or {},
             )
             if old_signature == new_signature:
                 return None
@@ -469,7 +492,7 @@ class PredictionRuntime:
                     input_revision_hash=existing.get("input_revision_hash"),
                     predictions=existing.get("predictions") or {},
                     model=existing.get("model") or {},
-                    features=existing.get("features") or {},
+                    features=self.ledger.full(existing).get("features") or {},
                 )
                 if old_signature == new_signature:
                     continue

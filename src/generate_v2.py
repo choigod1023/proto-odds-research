@@ -1380,10 +1380,11 @@ def main() -> int:
     global _CONTEXT_STORE
     legacy_predictions = _recorded_predictions()
     prediction_runtime = PredictionRuntime(PREDICTION_LEDGER)
-    ledger_predictions = prediction_runtime.ui_records()
-    market_predictions = prediction_runtime.market_records()
-    from multi_market_recommendations import performance as market_performance
-    prior_predictions = {**legacy_predictions, **ledger_predictions}
+    # One busy moment of another writer used to withhold one game. The sync now
+    # locks once for all games, so wait for that writer instead.
+    prediction_runtime.ledger.lock_timeout = 60.0
+    # Stop on a broken ledger before any network work; the sync reads it again.
+    prediction_runtime.record_count()
     probability_artifact = _load_probability_artifact()
     st = team_lambdas()
     sess = _session()
@@ -1725,11 +1726,14 @@ def main() -> int:
     commentary_llm.flush()      # 캐시 저장 + 이번 주기 호출/적중 요약
 
     out.sort(key=lambda g: (g["date"], g["home"]))
-    ledger_sync = _sync_prediction_runtime(
-        prediction_runtime,
-        out,
-        observed_at=feature_cutoff_at,
-    )
+    # Outside a session every append verifies and decodes the complete ledger
+    # again beside the runtime's own copy. Verify it once and share that copy.
+    with prediction_runtime.settlement_session():
+        ledger_sync = _sync_prediction_runtime(
+            prediction_runtime,
+            out,
+            observed_at=feature_cutoff_at,
+        )
     ledger_predictions = prediction_runtime.ui_records()
     market_predictions = prediction_runtime.market_records()
     from multi_market_recommendations import performance as market_performance
