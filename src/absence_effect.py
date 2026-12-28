@@ -149,6 +149,8 @@ def collect(db, session=None, fixtures=None):
         games, skipped = measure(connection, found)
     result = dict(summary(games), news=len(found), skipped=skipped,
                   by_sport={name: summary([row for row in games if row["league"].startswith("KOVO") == (name == "volleyball")])
-                            for name in ("basketball", "volleyball")})
+                            for name in ("basketball", "volleyball")},
+                  # Korean prices open on match morning; only later news can be missing from the opening price.
+                  after_open=summary([row for row in games if row["before"] is not None]))
     db.put_document(DOCUMENT, {"generated_at": now.isoformat(), "summary": result, "rows": games}, generated_at=now.isoformat())
     return {"games": len(games), "verdict": result["verdict"], "news": len(found), "skipped": skipped, "errors": {}}
