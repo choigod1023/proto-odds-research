@@ -121,5 +121,6 @@ def test_collect_reads_both_streams_stores_a_summary_and_waits(db):
     assert mod.collect(db) == {"games": 1, "verdict": "collecting", "news": 1, "skipped": {}, "errors": {}}
     saved = db.get_document(mod.DOCUMENT)
     assert saved["rows"][0]["news_at"] == "2026-12-30T02:30:00+00:00" and saved["summary"]["by_sport"]["basketball"]["games"] == 1
+    assert saved["summary"]["after_open"]["games"] == 1  # A price was on sale before the news.
     assert "김가상" not in json.dumps(saved, ensure_ascii=False)
     assert mod.collect(db)["games"] is None

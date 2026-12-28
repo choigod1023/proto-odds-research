@@ -457,11 +457,11 @@ def main():
         db = RuntimeDatabase()
         summary = collect(db, session)
         previews_ok = False
-        for name in ("absence_news", "absence_tracker", "futurepick_previews", "absence_effect"):
+        for name in ("absence_news", "absence_tracker", "futurepick_previews", "absence_effect", "signal_watch"):
             try:
                 previews = importlib.import_module(name).collect(db, session, read_fixtures(db))
                 # Scoring reads only our own records, so it says nothing about the sources.
-                previews_ok = previews_ok or (name != "absence_effect" and not previews["errors"])
+                previews_ok = previews_ok or (name not in ("absence_effect", "signal_watch") and not previews["errors"])
                 print(json.dumps({name: previews}, ensure_ascii=False), flush=True)
             except Exception as exc:  # Reference-only source: never fail the electorate's intake.
                 print(f"{name} failed: {type(exc).__name__}", flush=True)
