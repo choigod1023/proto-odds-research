@@ -621,6 +621,30 @@ def test_settlement_without_new_prices_refreshes_public_performance(tmp_path, mo
     assert module.refresh_once(feed) == 0
     assert len(saved) == 3
 
+    # 입력이 그대로면 원장을 다시 열지 않고, 결과가 새로 들어오거나 시간이 지나면 연다.
+    import os, time
+    monkeypatch.setattr(module, 'UNCHANGED_MARK', tmp_path / 'unchanged')
+    opened = []
+    monkeypatch.setattr(module, 'PredictionRuntime', lambda *args: opened.append(1) or
+                        PredictionRuntime(path, clock=lambda: current[0]))
+    def run():
+        assert module.refresh_once(feed, skip_unchanged=True) == 0
+        return len(opened)
+    assert run() == 1 and run() == 1
+    row = next(iter(feed['markets']['102'].values()))
+    row['result'] = "90'"
+    assert run() == 2
+    row['result'] = "91'"
+    assert run() == 2
+    row['result'] = '홈승'
+    assert run() == 3 and run() == 3
+    old = time.time() - module.UNCHANGED_SKIP_SECONDS - 1
+    os.utime(module.UNCHANGED_MARK, (old, old))
+    assert run() == 4
+    monkeypatch.setattr(module, 'refresh_document', lambda *args: (document, 1))
+    assert run() == 5
+    assert len(saved) >= 3
+
 
 def test_repricing_appends_revision_without_rewriting_prior_prediction(tmp_path):
     from copy import deepcopy

@@ -606,6 +606,7 @@ def test_relay_limit_and_timestamp_does_not_refresh_score_timestamp(monkeypatch)
 @pytest.fixture(autouse=True)
 def _naver_mark(monkeypatch, tmp_path):
     monkeypatch.setattr(ls, "NAVER_DOWN_MARK", tmp_path / "naver_down")
+    monkeypatch.setattr(ls, "HISTORY_MARK", tmp_path / "history")
 
 
 def test_naver_outage_skips_naver_until_retry_time_and_keeps_named(monkeypatch):
@@ -629,10 +630,46 @@ def test_naver_outage_skips_naver_until_retry_time_and_keeps_named(monkeypatch):
     assert sum(league == "named" for league, _ in asked) == 5
     assert saved[-1]["partial"] is True and len(saved[-1]["source_status"]) == 25
     asked.clear()
+    ls.HISTORY_MARK.unlink()
     assert ls.main() == 0
     assert all(league == "named" for league, _ in asked)
     old = time.time() - ls.NAVER_RETRY_SECONDS - 1
     os.utime(ls.NAVER_DOWN_MARK, (old, old))
+    ls.HISTORY_MARK.unlink()
     asked.clear()
     assert ls.main() == 0
     assert any(league != "named" for league, _ in asked)
+
+
+def test_quick_cycle_asks_only_active_days_and_keeps_other_days_as_observed(monkeypatch):
+    now = ls.datetime.now(ls.KST)
+    today = now.strftime("%Y-%m-%d")
+    def row(game_id, days, status):
+        day = (now + ls.timedelta(days=days)).strftime("%Y-%m-%d")
+        return {"source": "named", "game_id": game_id, "league": "KBL", "sport": "bk",
+                "start": f"{day}T19:00:00+09:00", "home": f"홈{game_id}", "away": f"원정{game_id}",
+                "home_alias": [], "away_alias": [], "status": status, "stale": False,
+                "observed_at": "2026-12-31T09:00:00+00:00"}
+    previous = [row("named:1", 1, "BEFORE"), row("named:2", -3, "RESULT"), row("named:3", 0, "STARTED")]
+    asked, saved = [], []
+    def job(job, deadline=None):
+        asked.append(job)
+        league, day = job
+        return {"source": "named" if league == "named" else "naver", "league": league, "day": day,
+                "payload": {} if league == "named" else [], "observed_at": "2026-12-31T09:01:00+00:00", "error": None}
+    monkeypatch.setattr(ls, "_schedule_job", job)
+    monkeypatch.setattr(ls, "_aliases", lambda: {})
+    monkeypatch.setattr(ls, "_previous_games", lambda: deepcopy(previous))
+    monkeypatch.setattr(ls, "_proto_games", lambda: [])
+    monkeypatch.setattr(ls, "persist_artifact", lambda name, doc, *a, **k: saved.append(deepcopy(doc)))
+    ls.HISTORY_MARK.touch()
+    assert ls.main() == 0
+    assert {day for _, day in asked} == set(ls._active_days(now)) and today in ls._active_days(now)
+    games = {g["game_id"]: g for g in saved[-1]["games"]}
+    assert len(saved) == 1 and set(games) == {"named:1", "named:2"}  # 오늘 사라진 경기는 남기지 않는다.
+    assert games["named:1"]["stale"] is False and games["named:1"]["observed_at"] == previous[0]["observed_at"]
+
+
+def test_active_days_include_yesterday_until_morning():
+    assert ls._active_days(ls.datetime(2027, 1, 1, 1, 0, tzinfo=ls.KST)) == ["2027-01-01", "2026-12-31"]
+    assert ls._active_days(ls.datetime(2026, 12, 31, 19, 0, tzinfo=ls.KST)) == ["2026-12-31"]

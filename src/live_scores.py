@@ -65,6 +65,9 @@ SCHEDULE_TIMEOUT = (3, 8)
 SITUATION_TIMEOUT = (3, 6)
 FETCH_BUDGET_SECONDS = 120  # leave time to persist before supervisor's 180s limit
 SITUATION_LIMIT = 12
+# 지난 날짜와 내일 일정은 거의 바뀌지 않는다. 30초마다 5일 치를 받지 않고 이 간격으로 받는다.
+HISTORY_REFRESH_SECONDS = 600
+HISTORY_MARK = Path(tempfile.gettempdir()) / "proodd_score_history_refreshed"
 NAVER_RETRY_SECONDS = 900  # 보조 원천이 모두 실패하면 이 시간 동안 다시 묻지 않는다
 NAVER_DOWN_MARK = Path(tempfile.gettempdir()) / "proodd_naver_scores_down"
 
@@ -591,12 +594,22 @@ def collect_schedules(days: list[str], deadline: float | None = None) -> list[di
         return list(pool.map(lambda job: _schedule_job(job, deadline), jobs))
 
 
-def _naver_down() -> bool:
-    """네이버 전체 장애를 기록한 지 얼마 안 됐는지. 재시작하면 다시 확인한다."""
+def _marked_within(mark: Path, seconds: int) -> bool:
+    """이 시간 안에 표시가 남았는지. 재시작하면 표시가 사라져 다시 확인한다."""
     try:
-        return 0 <= time.time() - NAVER_DOWN_MARK.stat().st_mtime < NAVER_RETRY_SECONDS
+        return 0 <= time.time() - mark.stat().st_mtime < seconds
     except OSError:
         return False
+
+
+def _naver_down() -> bool:
+    return _marked_within(NAVER_DOWN_MARK, NAVER_RETRY_SECONDS)
+
+
+def _active_days(now: datetime) -> list[str]:
+    """지금 점수가 움직일 수 있는 날짜. 자정을 넘긴 경기 때문에 오전에는 어제도 본다."""
+    days = [now] if now.hour >= 9 else [now, now - timedelta(days=1)]
+    return [day.strftime("%Y-%m-%d") for day in days]
 
 
 def collect_with_naver_backoff(days: list[str], deadline: float | None, naver_down: bool) -> list[dict]:
@@ -772,7 +785,9 @@ def main() -> int:
     # timestamps preserved. No historical scan or optional relay can block the
     # first successful score publication.
     naver_down = _naver_down()
-    results = collect_with_naver_backoff([today], deadline, naver_down)
+    quick = _marked_within(HISTORY_MARK, HISTORY_REFRESH_SECONDS)
+    fetched = _active_days(now) if quick else [today]
+    results = collect_with_naver_backoff(fetched, deadline, naver_down)
     naver = [row for row in results if row.get("source") == "naver"]
     if not naver_down and naver and all(row["error"] for row in naver):
         naver_down = True
@@ -786,6 +801,20 @@ def main() -> int:
     games = schedule_games(results, alias)
     proto_games = _proto_games()
     add_proto_aliases([g for g in games if g.get("source") == "named"], proto_games)
+    if quick:
+        # 이번에 묻지 않은 날짜는 실패가 아니다. 직전 관측을 시각과 함께 그대로 둔다.
+        seen = {g["game_id"] for g in games}
+        kept = [g for g in previous if str(g.get("start") or "")[:10] not in fetched
+                and g.get("game_id") not in seen]
+        document = build_document([*games, *kept], previous, now, results)
+        persist_artifact("live_scores", document, OUT, indent=None)
+        if any(g.get("status") == "STARTED" and g.get("league") in ("KBO", "MLB", "NPB")
+               and not g.get("stale") for g in document["games"]):
+            enrich_situations(document["games"], deadline)
+            persist_artifact("live_scores", document, OUT, indent=None)
+        print(f"경기 {document['n_games']}건 · 진행중 {document['n_live']} · 진행 날짜만"
+              f" · {time.monotonic() - started:.1f}s", flush=True)
+        return 0
     checkpoint = build_document(games, previous, now, [*results, *pending], partial=True)
     persist_artifact("live_scores", checkpoint, OUT, indent=None)
     print(f"실시간 점수 현재일 저장 · {len(games)}건 · {time.monotonic() - started:.1f}s", flush=True)
@@ -802,6 +831,8 @@ def main() -> int:
     enrich_situations(document["games"], deadline)
     document["generated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     persist_artifact("live_scores", document, OUT, indent=None)
+    if all(row["error"] is None for row in results if row.get("source") == "named"):
+        HISTORY_MARK.touch()
     print(f"경기 {document['n_games']}건 · 진행중 {document['n_live']}"
           f" · 부분={document['partial']} · {time.monotonic() - started:.1f}s → {OUT}", flush=True)
     return 0
