@@ -66,6 +66,12 @@ def _aware_timestamp(value: object) -> datetime | None:
     return parsed.astimezone(timezone.utc)
 
 
+def _season(live_odds: dict, round_no: object, observed: datetime) -> int:
+    """회차가 속한 연도. 새해 1회차는 12월에, 전년도 마지막 회차는 1월에도 관측된다."""
+    value = (live_odds.get("seasons") or {}).get(str(round_no))
+    return int(value or observed.astimezone(KST).year)
+
+
 def _game_kickoff(game: dict, observed_at: datetime | None = None) -> datetime | None:
     """Parse the public Proto date as a naive KST kickoff for the ledger."""
 
@@ -361,7 +367,7 @@ def refresh_document(document: dict, live_odds: dict, *,
                 for fixture_key, values in grouped.items():
                     sample = existing.get(fixture_key) or {
                         **values[0], 'round': fixture_key[0],
-                        'year': observed.astimezone(KST).year,
+                        'year': _season(live_odds, fixture_key[0], observed),
                     }
                     start = _game_kickoff(sample, observed)
                     if (start is not None and decision_clock < start.replace(tzinfo=KST)
@@ -381,8 +387,8 @@ def refresh_document(document: dict, live_odds: dict, *,
         if game is None:
             sample = rows[0]
             game = {
-                "year": (_aware_timestamp(observed_at) or datetime.now(timezone.utc))
-                .astimezone(KST).year, "round": int(key[0]),
+                "year": _season(live_odds, key[0], _aware_timestamp(observed_at)
+                                or datetime.now(timezone.utc)), "round": int(key[0]),
                 "date": sample.get("date"), "league": sample.get("league"),
                 "sport": sample.get("sport"), "home": sample.get("home"),
                 "away": sample.get("away"), "no_model": True,
@@ -704,7 +710,7 @@ def _settle_live_market_results_locked(live_odds: dict, runtime: PredictionRunti
         for row in markets.values():
             if row.get("result") in UNPLAYED or conflicting_set_handicap(row):
                 continue
-            game = {**row, "round": int(round_no), "year": observed.astimezone(KST).year}
+            game = {**row, "round": int(round_no), "year": _season(live_odds, round_no, observed)}
             kickoff = _game_kickoff(game, observed)
             if kickoff is None or kickoff.replace(tzinfo=KST) > observed:
                 continue

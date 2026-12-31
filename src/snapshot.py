@@ -35,7 +35,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from wisetoto import (BASE, _session, get_current_round, get_master_seq,  # noqa: E402
-                      _decode, latest_archived_round, parse_rows,
+                      _decode, latest_archived_round, parse_rows, proto_seasons,
                       record_archive_matches, store_archive)
 from runtime_db import RuntimeDatabase, database_enabled  # noqa: E402
 
@@ -394,17 +394,8 @@ def _append(path: Path, fields: list[str], rows: list[dict]) -> None:
         w.writerows(rows)
 
 
-def main(argv: list[str]) -> int:
-    loop = 0
-    if "--loop" in argv:
-        loop = int(argv[argv.index("--loop") + 1])
-    kleague_receipts = "--kleague-receipts" in argv
-    if kleague_receipts and loop:
-        print("--kleague-receipts는 1회 실행에서만 지원합니다.", file=sys.stderr)
-        return 2
-
-    year = datetime.now().year
-    sess = _session()
+def _live_rounds(year: int, sess) -> list[int]:
+    """그 연도에서 지금 발매 중인 회차."""
     print(f"발매 중인 회차 탐지 ({year}년)...", flush=True)
     # 캐시에 있는 최신 회차 다음부터 훑는다
     latest = latest_archived_round(year)
@@ -439,13 +430,30 @@ def main(argv: list[str]) -> int:
                 rounds.append(probe)
                 print(f"  직접 확인: {year}-{probe}회차", flush=True)
         rounds = sorted(set(rounds))
-    if not rounds:
+    return rounds
+
+
+def main(argv: list[str]) -> int:
+    loop = 0
+    if "--loop" in argv:
+        loop = int(argv[argv.index("--loop") + 1])
+    kleague_receipts = "--kleague-receipts" in argv
+    if kleague_receipts and loop:
+        print("--kleague-receipts는 1회 실행에서만 지원합니다.", file=sys.stderr)
+        return 2
+
+    sess = _session()
+    targets = [(year, rounds) for year in proto_seasons(datetime.now(timezone(timedelta(hours=9))))
+               if (rounds := _live_rounds(year, sess))]
+    if not targets:
         print("발매 중인 회차를 찾지 못했습니다.")
         return 1
-    print(f"대상: {year}년 {rounds}회차", flush=True)
+    for year, rounds in targets:
+        print(f"대상: {year}년 {rounds}회차", flush=True)
 
     while True:
-        snap(year, rounds, kleague_receipts=kleague_receipts)
+        for year, rounds in targets:
+            snap(year, rounds, kleague_receipts=kleague_receipts)
         if not loop:
             return 0
         time.sleep(loop)

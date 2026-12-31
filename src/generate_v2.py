@@ -673,6 +673,15 @@ def _load_starter_form() -> "StarterForm | None":
         return None
 
 
+def _round_years(live_odds: dict, published: dict) -> dict[int, int]:
+    """회차가 속한 연도. 새해에는 1회차와 전년도 마지막 회차가 함께 남아 있다."""
+    years = {int(game["round"]): int(game["year"])
+             for section in ("past", "live") for game in published.get(section) or []
+             if game.get("round") and game.get("year")}
+    years.update((int(rnd), int(year)) for rnd, year in (live_odds.get("seasons") or {}).items())
+    return years
+
+
 def _archive_rounds(season: int) -> list[int]:
     """Find round hints in the active store without requiring archive exports."""
     if database_enabled():
@@ -1442,10 +1451,10 @@ def main() -> int:
     # ⚠️ wisetoto 가 이 프로세스만 계속 제한하면 find_live_rounds 가 비어 온다.
     #    그때도 odds_live 가 60초마다 유지하는 live_odds 산출물의 회차 목록을 믿는다
     #    (odds_live 는 다음 회차까지 직접 확인하므로 오늘 새로 열린 회차를 잡는다).
-    live_odds_rounds = [
-        int(v) for v in (load_artifact("live_odds", OUT / "live_odds.json") or {})
-        .get("rounds", []) if str(v).isdigit()
-    ]
+    live_odds = load_artifact("live_odds", OUT / "live_odds.json") or {}
+    live_odds_rounds = [int(v) for v in live_odds.get("rounds", []) if str(v).isdigit()]
+    round_years = _round_years(live_odds, published)
+    del live_odds
     live = sorted(set(live) | set(live_odds_rounds))
     if not live and not known_rounds and _published_future_exists(season):
         return _enrich_published_only(_CONTEXT_STORE, prediction_runtime)
@@ -1458,10 +1467,11 @@ def main() -> int:
     games: dict = {}
     _now = pd.Timestamp.now()
     for rnd in rounds:
-        for r in (_fetch(sess, season, rnd) or []):
+        round_year = round_years.get(rnd, season)
+        for r in (_fetch(sess, round_year, rnd) or []):
             # 며칠 뒤 경기는 이번 주기에 건너뛴다. 날짜가 가까워지면 다음 주기에
             # 들어온다. 이게 없으면 회차 105(4일치) 하나로 발행이 15분을 넘긴다.
-            _kx = _game_datetime({"year": season, "round": rnd, "date": r.date_text})
+            _kx = _game_datetime({"year": round_year, "round": rnd, "date": r.date_text})
             if _kx is not None and (_kx - _now).total_seconds() > PUBLISH_HORIZON_DAYS * 86400:
                 continue
             # ⚠️ 배당이 아직 안 나온 회차를 통째로 버리고 있었다.
@@ -1476,7 +1486,7 @@ def main() -> int:
                     ht0, at0 = clean(r.home), clean(r.away)
                     lam0 = _fixture_lambdas(
                         st,
-                        year=season,
+                        year=round_year,
                         round_no=rnd,
                         date_text=r.date_text,
                         league=r.league,
@@ -1490,7 +1500,7 @@ def main() -> int:
                     k0 = f"{r.league}|{ht0}|{at0}|{r.date_text}"
                     if k0 not in games:
                         games[k0] = {
-                            "year": season, "round": rnd, "date": r.date_text, "league": r.league,
+                            "year": round_year, "round": rnd, "date": r.date_text, "league": r.league,
                             "sport": r.sport, "home": ht0, "away": at0,
                             **_lambda_fields(lam0),
                             "no_model": lam0 is None,
@@ -1502,7 +1512,7 @@ def main() -> int:
             ht, at = clean(r.home), clean(r.away)
             lam = _fixture_lambdas(
                 st,
-                year=season,
+                year=round_year,
                 round_no=rnd,
                 date_text=r.date_text,
                 league=r.league,
@@ -1544,7 +1554,7 @@ def main() -> int:
             # ⭐ 경기 단위로 묶는다 — 같은 경기가 여러 상품으로 중복 발매되므로
             gkey = f"{r.league}|{ht}|{at}|{r.date_text}"
             g = games.setdefault(gkey, {
-                "year": season, "round": rnd, "date": r.date_text, "league": r.league,
+                "year": round_year, "round": rnd, "date": r.date_text, "league": r.league,
                 "sport": r.sport, "home": ht, "away": at,
                 **_lambda_fields(lam),
                 "no_model": lam is None,

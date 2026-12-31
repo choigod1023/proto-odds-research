@@ -34,7 +34,7 @@ export function missingMarketFixtures(data, odds) {
         return {year, time, valid: check.getUTCFullYear() === year && check.getUTCMonth() + 1 === Number(mm) && check.getUTCDate() === Number(dd) && check.getUTCHours() === Number(hh) && check.getUTCMinutes() === Number(min)};
       }).filter(x => x.valid).sort((a, b) => Math.abs(a.time - generated) - Math.abs(b.time - generated));
       if (!times.length || Math.abs(times[0].time - generated) > 31 * 86400000) continue;
-      const fixture = {year:times[0].year, round, sport:row.sport, league:row.league, home:row.home, away:row.away, date:row.date, sourceRows:[]};
+      const fixture = {year: times[0].year + (Number(round) === 1 && mm === "12" ? 1 : 0), round, sport:row.sport, league:row.league, home:row.home, away:row.away, date:row.date, sourceRows:[]};
       const id = key(fixture);
       if (existing.has(id)) continue;
       if (!seen.has(id)) seen.set(id, fixture);
