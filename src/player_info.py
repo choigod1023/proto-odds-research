@@ -250,12 +250,75 @@ def apply_korean_starter_names(games: list[dict], announcements: list[dict]) -> 
     return games
 
 
+NAVER_URL = "https://api-gw.sports.naver.com/"
+NAVER_TIMEOUT = (3, 8)
+NAVER_FAILURE_LIMIT = 2
+KEEP_PREVIOUS = timedelta(days=1)
+
+
+class _NaverAdapter(HTTPAdapter):
+    """네이버가 응답하지 않을 때 무거운 작업 자리를 오래 차지하지 않게 한다.
+
+    요청마다 25초씩 재시도하며 기다리는 동안 배당 수집과 판정이 약 10분 밀렸다
+    (2026-12-31). 짧게 기다리고, 연달아 실패하면 이 세션에서는 더 묻지 않는다.
+    """
+
+    def __init__(self):
+        super().__init__(max_retries=0)
+        self.failures = 0
+        self.missed = False     # 이번 실행에서 받지 못한 자료가 있다
+
+    def _failed(self):
+        self.failures += 1
+        self.missed = True
+
+    def send(self, request, stream=False, **kwargs):
+        if self.failures >= NAVER_FAILURE_LIMIT:
+            raise requests.ConnectionError("네이버 응답 없음 — 이번 실행에서 생략", request=request)
+        kwargs["timeout"] = NAVER_TIMEOUT
+        try:
+            response = super().send(request, stream=stream, **kwargs)
+            if not stream:
+                response.content        # 본문이 멈춘 경우도 실패로 센다
+        except requests.RequestException:
+            self._failed()
+            raise
+        if response.status_code >= 500 or response.status_code == 429:
+            self._failed()
+        else:
+            self.failures = 0
+        return response
+
+
+def _keep_previous(session: requests.Session, games: list[dict], previous: list[dict],
+                   now: datetime) -> list[dict]:
+    """네이버가 실패한 실행에서는 못 받은 경기의 직전 자료를 갱신 시각 그대로 남긴다."""
+    if not session.get_adapter(NAVER_URL).missed:
+        return games
+    def key(game):
+        return tuple(game.get(name) for name in ("league", "game_datetime", "home_team", "away_team"))
+    def empty(game):
+        return (game.get("coverage") or {}).get("state") == "unavailable"
+    kept = {key(game): game for game in games}
+    for game in previous:
+        try:
+            start = datetime.fromisoformat(str(game.get("game_datetime")))
+        except ValueError:
+            continue
+        if start.tzinfo is None or start < now - KEEP_PREVIOUS or empty(game):
+            continue
+        if key(game) not in kept or empty(kept[key(game)]):
+            kept[key(game)] = game
+    return list(kept.values())
+
+
 def _session() -> requests.Session:
     s = requests.Session()
     retry = Retry(total=3, connect=3, read=3, backoff_factor=.5,
                   status_forcelist=(429, 500, 502, 503, 504), allowed_methods=("GET",))
     s.mount("https://", HTTPAdapter(max_retries=retry))
     s.headers.update({"User-Agent": "proto-odds-research/1.0", "Accept": "application/json"})
+    s.mount(NAVER_URL, _NaverAdapter())
     return s
 
 
@@ -465,17 +528,25 @@ def collect() -> dict:
         mlb = [g for g in existing.get("games", []) if g.get("league") == "MLB"]
     apply_korean_starter_names(mlb, announcements)
     soccer_cache = existing.get("soccer_team_cache") or {}
+    session = _session()
+    previous = [g for g in existing.get("games", []) if g.get("league") in SOCCER_CATS]
     try:
-        soccer, soccer_cache = collect_soccer_info(existing, PICKS, _session())
+        soccer, fresh_cache = collect_soccer_info(existing, PICKS, session)
+        soccer = _keep_previous(session, soccer, previous, datetime.now(timezone.utc))
+        soccer_cache = ({**soccer_cache, **fresh_cache}
+                        if session.get_adapter(NAVER_URL).missed else fresh_cache)
     except (requests.RequestException, OSError, ValueError) as exc:
         print(f"축구 선수정보 오류 — 직전 캐시 유지: {type(exc).__name__}: {exc}", flush=True)
-        soccer = [g for g in existing.get("games", []) if g.get("league") in SOCCER_CATS]
+        soccer = previous
     court_cache = existing.get("court_team_cache") or {}
+    session = _session()
+    previous = [g for g in existing.get("games", []) if g.get("sport") in COURT_SPORTS]
     try:
-        court, court_cache = collect_court_info(existing, PICKS, _session())
+        court, court_cache = collect_court_info(existing, PICKS, session)
+        court = _keep_previous(session, court, previous, datetime.now(timezone.utc))
     except (requests.RequestException, OSError, ValueError) as exc:
         print(f"농구·배구 선수정보 오류 — 직전 캐시 유지: {type(exc).__name__}: {exc}", flush=True)
-        court = [g for g in existing.get("games", []) if g.get("sport") in COURT_SPORTS]
+        court = previous
     # 공식 API 범위 밖의 과거 MLB 경기는 네이버 예고 이름을 유지하고, 공식 경기에는
     # 네이버 한글 선발명과 MLB 기록을 합친다. 최신 공식 레코드가 화면에 사용된다.
     games = games + npb + mlb + soccer + court
