@@ -126,7 +126,6 @@ def test_announcements_use_observation_order_aliases_and_db_pitcher_stats(db, mo
 
 
 def test_player_collection_bootstraps_missing_cache_without_files(db, monkeypatch):
-    monkeypatch.setattr(player_info, "_session", lambda: object())
     monkeypatch.setattr(player_info, "collect_npb_games", lambda *a, **kw: [])
     monkeypatch.setattr(player_info, "mlb_games", lambda *a: ([], {}, None))
     monkeypatch.setattr(player_info, "collect_soccer_info", lambda *a: ([], {}))
