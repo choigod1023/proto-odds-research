@@ -1,3 +1,4 @@
+import pytest
 from src import odds_live
 
 
@@ -178,3 +179,10 @@ def test_collect_still_scans_when_previous_rounds_are_stale(monkeypatch):
     odds_live.collect({"rounds": [104]}, stale)
 
     assert scanned == [True]
+
+
+@pytest.fixture(autouse=True)
+def _ordinary_season(monkeypatch):
+    """평소 기간의 회차 탐지를 본다. 연말연시는 test_new_year_round.py에서 본다."""
+    import src.odds_live as module
+    monkeypatch.setattr(module, "_around_new_year", lambda now: False)

@@ -1,3 +1,4 @@
+import pytest
 from datetime import datetime, timezone
 
 from src import odds_live
@@ -39,3 +40,10 @@ def test_no_persisted_rounds_keeps_archive_discovery(monkeypatch):
                         lambda s, y, hint: hints.append(hint) or [])
     assert odds_live.collect({})['rounds'] == []
     assert hints == [119]
+
+
+@pytest.fixture(autouse=True)
+def _ordinary_season(monkeypatch):
+    """평소 기간의 회차 탐지를 본다. 연말연시는 test_new_year_round.py에서 본다."""
+    import src.odds_live as module
+    monkeypatch.setattr(module, "_around_new_year", lambda now: False)

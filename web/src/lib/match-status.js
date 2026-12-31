@@ -5,7 +5,9 @@ export function scheduledAt(game) {
   const match = String(game?.date || "").match(/(\d{2})\.(\d{2}).*?(\d{2}):(\d{2})/);
   if (!match) return null;
   const [, month, day, hour, minute] = match;
-  const year = Number(game?.year || new Date().getFullYear());
+  // 새해 1회차는 전년도 12월 말 경기를 포함한다. year는 회차가 속한 연도다.
+  const season = Number(game?.year || new Date().getFullYear());
+  const year = game?.year && Number(game?.round) === 1 && month === "12" ? season - 1 : season;
   // 명시적 +09:00: 사용자의 브라우저 시간대와 무관하게 프로토 KST 시각으로 판정한다.
   const value = new Date(`${year}-${month}-${day}T${hour}:${minute}:00+09:00`).getTime();
   return Number.isFinite(value) ? value : null;

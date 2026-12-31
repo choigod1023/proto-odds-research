@@ -235,6 +235,20 @@ def get_current_round(year: int, sess: requests.Session | None = None) -> tuple[
     return rnd, seq
 
 
+def proto_seasons(now) -> list[int]:
+    """지금 발매 중일 수 있는 회차 연도. 한국 시각을 받는다.
+
+    새해 1회차는 전년도 12월 말에 열린다. 2026-12-31 21:30 경기가 2027년 1회차로
+    나왔는데 그해 회차만 찾다가 배당과 예측이 빠졌다. 1월에는 전년도 마지막 회차의
+    정산도 남아 있다.
+    """
+    if now.month == 12 and now.day >= 25:
+        return [now.year, now.year + 1]
+    if now.month <= 2:
+        return [now.year, now.year - 1] if now.month == 1 and now.day <= 7 else [now.year]
+    return [now.year]
+
+
 def _cache_path(year: int, rnd: int) -> Path:
     return CACHE / str(year) / f"{rnd:04d}.html.gz"
 

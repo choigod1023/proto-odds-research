@@ -1,3 +1,4 @@
+import pytest
 from datetime import datetime, timedelta, timezone
 import json
 from types import SimpleNamespace
@@ -90,3 +91,10 @@ def test_capture_failure_does_not_block_live_prices(monkeypatch):
 
     result = odds_live.collect(price_windows=SimpleNamespace(observe=fail))
     assert result["odds"] == {"133": {"123": [2.10, 3.20, 3.30]}}
+
+
+@pytest.fixture(autouse=True)
+def _ordinary_season(monkeypatch):
+    """평소 기간의 회차 탐지를 본다. 연말연시는 test_new_year_round.py에서 본다."""
+    import src.odds_live as module
+    monkeypatch.setattr(module, "_around_new_year", lambda now: False)
