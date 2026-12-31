@@ -993,10 +993,10 @@ export function Game({ g: source, opts, wait, grades, lv, stale, generatedAt, ye
   const voteInfo = tipsterPolicyInfo(g);
   const voteWithheld = votePolicy && (voteInfo?.status !== "applied" || g.decision_snapshot?.action === "withhold");
   const picks = locked || wait || stale || predictionUnavailable || g._liveOddsChanged || lv?.cancelled || lv?.postponed
-    ? [] : gamePicks(g.options, g.sport);
+    ? [] : gamePicks(g.options, g.sport, g.starter_out);
   // 30분 전부터 시작 전까지는 지금 배당으로 픽을 바꿔 보여 준다. 채점은 계속 savedPick으로 한다.
   const switched = savedPick && !started && !wait && !lv?.cancelled && !lv?.postponed && !isLiveFeedDelayed(g._lateAt)
-    ? livePick(savedPick, g._lateOptions, g.sport) : null;
+    ? livePick(savedPick, g._lateOptions, g.sport, g.starter_out) : null;
   const mainPick = picks[0] || switched || savedPick;
   const displayedOption = mainPick ? mainPick.option : voteWithheld ? null : (locked && saved?.option)
     || (!started ? (votePolicy ? resolveDecisionOption(g) : todayOption || prediction?.option) : null) || null;

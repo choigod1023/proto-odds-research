@@ -4,7 +4,7 @@ robots.txt allows these pages (only /api/ is closed) and the site publishes no
 terms; both were read on 2026-12-27. The tracker is compiled from news articles,
 some by publishers that forbid automated collection, so only the facts are read:
 team, player, status and update time. Never store its summaries, headlines or
-article links. Reference only: nothing here reaches a probability or a pick.
+article links. Reference only: nothing here reaches a probability or a pick (starter_out.py does).
 """
 from datetime import datetime, timedelta, timezone
 import re

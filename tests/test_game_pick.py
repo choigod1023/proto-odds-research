@@ -161,3 +161,42 @@ def test_a_missing_pick_never_reopens_a_fixture_close_to_the_cutoff(tmp_path, mo
         odds["generated_at"] = (kickoff - timedelta(minutes=minutes)).isoformat()
         result, _ = refresh_document(deepcopy(doc), odds)
         assert (result["live"][0]["decision_snapshot"] != before) is reopened
+
+
+def test_a_starter_ruled_out_after_the_record_adds_one_revision_well_before_the_cutoff(tmp_path, monkeypatch, steady_votes):
+    """Prices did not move, so only the news can be the reason for the new record."""
+    import live_market_refresh as refresh
+    clock = [datetime(2026, 8, 30, 1, 5, tzinfo=UTC)]
+    runtime = PredictionRuntime(tmp_path / "ledger.jsonl", clock=lambda: clock[0])
+    odds = feed()
+    doc, _ = refresh_document({"live": [], "past": []}, odds)
+    record_live_market_revisions(doc, odds["generated_at"], runtime)
+    attach(doc, runtime.game_pick_records())
+    assert len(runtime.records()) == 1
+    base = refresh.choose_game_pick(doc["live"][0])
+    tagged = lambda game: dict(choose(game), **({"starter_out": "with"} if game.get("starter_out") else {}))
+    monkeypatch.setattr(refresh, "choose_game_pick", tagged)
+    monkeypatch.setattr("prediction_runtime.choose_game_pick", tagged)
+
+    def step(minute):
+        clock[0] = datetime(2026, 8, 30, 1, minute, tzinfo=UTC)
+        odds["generated_at"] = clock[0].isoformat()
+        record_live_market_revisions(refresh_document(doc, odds)[0], odds["generated_at"], runtime)
+        attach(doc, runtime.game_pick_records())
+        return len(runtime.records())
+    assert step(10) == 1
+    doc["live"][0]["starter_out"] = {"favours": "home", "out": []}
+    assert [step(15), step(20)] == [2, 2]
+    (record,), = [runtime.game_pick_records().values()]
+    first = deepcopy(doc)
+    # Withdrawn news returns to the first content, which must be a new record and not a stopped refresh.
+    del doc["live"][0]["starter_out"]
+    assert [step(25), step(30)] == [3, 3]
+    assert "starter_out" not in next(iter(runtime.game_pick_records().values()))["pick"]
+    # A withheld winner decision keeps no prediction_record, yet its pick still follows the news.
+    withheld = refresh_document(first, odds)[0]["live"][0]
+    withheld.pop("starter_out"); withheld.pop("prediction_record"); withheld.pop("game_pick_news")
+    before = withheld["decision_snapshot"]["decision_id"]
+    clock[0] = datetime(2026, 8, 30, 1, 35, tzinfo=UTC); odds["generated_at"] = clock[0].isoformat()
+    assert refresh_document({"live": [withheld], "past": []}, odds)[0]["live"][0]["decision_snapshot"]["decision_id"] != before
+    assert record["pick"]["starter_out"] == "with" and record["pick"]["selection_id"] == base["selection_id"]

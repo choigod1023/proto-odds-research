@@ -548,7 +548,17 @@ def refresh_document(document: dict, live_odds: dict, *,
                            and game.get("game_pick_version") != GAME_PICK_VERSION
                            and decision_clock < kickoff.replace(tzinfo=KST) - timedelta(minutes=40)
                            and choose_game_pick(game) is not None)
-        if (old_signature == new_signature and not pick_unrecorded and game.get("status") == target_status
+        # A starter ruled out after the record is a reason of its own, tried once per outcome.
+        starter_pick_changed = False
+        saved_value = ((game.get("game_pick_record") or {}).get("pick") or {}).get("starter_out")
+        if (can_predict and (game.get("prediction_record") or game.get("game_pick_record"))
+                and (saved_value or (game.get("starter_out") or {}).get("favours"))
+                and decision_clock < kickoff.replace(tzinfo=KST) - timedelta(minutes=40)):
+            latest_pick = choose_game_pick(game)  # Fresh options have no identifiers yet.
+            starter_pick_value = (latest_pick or {}).get("starter_out")
+            tried = (game.get("game_pick_news") or {}).get("starter_out", [])
+            starter_pick_changed = starter_pick_value != saved_value and starter_pick_value not in tried
+        if (old_signature == new_signature and not pick_unrecorded and not starter_pick_changed and game.get("status") == target_status
                 and not broken_revision and not player_changed and not tipster_changed):
             changed += int(display_changed)
             continue
@@ -570,6 +580,8 @@ def refresh_document(document: dict, live_odds: dict, *,
                 ],
             }
         if can_predict:
+            if starter_pick_changed:
+                game.setdefault("game_pick_news", {})["starter_out"] = [*tried, starter_pick_value]
             # Only new/unpinned decisions capture context; never rewrite frozen inputs.
             fixture_document = available_fixture_document()
             if new_kbo_daily_state is not None:
@@ -593,7 +605,7 @@ def refresh_document(document: dict, live_odds: dict, *,
             # older odds snapshot. Keep the actual market clock in provenance.
             player_clock = _aware_timestamp((game.get("선발") or {}).get("updated_at"))
             revision_time = max(observed, player_clock) if player_clock else observed
-            if tipster_votes is not None and game.get("sport") in {"bs", "bk", "sc", "vl"}:
+            if starter_pick_changed or (tipster_votes is not None and game.get("sport") in {"bs", "bk", "sc", "vl"}):
                 revision_time = max(revision_time, decision_clock)
             # Capturing a source can finish after the refresh started. It is a
             # new decision clock, never evidence backdated to an older snapshot.
@@ -867,6 +879,9 @@ def refresh_once(live_odds: dict | None = None) -> int:
         print(f"경량 시장 판정 입력 실패: {type(exc).__name__}: {exc}")
         return 1
     stage("decision")
+    import starter_out
+    # Before the decision, so that expired news never reaches a new record.
+    news_changed = starter_out.attach_recent(document)
     document, changed = refresh_document(document, live_odds)
     observed_at = str(live_odds.get("generated_at") or "")
     try:
@@ -897,7 +912,7 @@ def refresh_once(live_odds: dict | None = None) -> int:
         attached += int(attach_game_picks(document, runtime.game_pick_records()))
         import absence_news
         import futurepick_previews
-        attached += absence_news.attach_recent(document) + futurepick_previews.attach_recent(
+        attached += news_changed + absence_news.attach_recent(document) + futurepick_previews.attach_recent(
             document, runtime.game_pick_records())
         for game in [*(document.get("live") or []), *(document.get("past") or [])]:
             market_record = market_records.get(game.get('event_id') or event_id(game))

@@ -15,7 +15,10 @@ function fairProbability(prices, index, sport) {
   return Math.round(p * 1e9) / 1e9;
 }
 
-export function gamePicks(options, sport) {
+const TEAM_MARKETS = new Set(["승패", "승무패", "핸디캡"]);
+const TEAM_SIDES = { 홈: "home", 핸디홈: "home", 원정: "away", 핸디원정: "away" };
+
+export function gamePicks(options, sport, news = null) {
   const groups = new Map();
   for (const row of options || []) {
     const number = String(row?.게임번호 ?? "");
@@ -43,6 +46,18 @@ export function gamePicks(options, sport) {
   }
   ranked.sort((a, b) => b.probability - a.probability
     || a.option.배당 - b.option.배당 || (a.option.selection_id < b.option.selection_id ? -1 : 1));
+  const favours = ["bk", "vl"].includes(sport) ? news?.favours : null;
+  if (["home", "away"].includes(favours)) {
+    // Volleyball is untested, so the news marks its pick without choosing another market.
+    const candidate = sport === "bk" ? ranked.find((row) => TEAM_MARKETS.has(row.option.market)) : ranked[0];
+    if (candidate && TEAM_SIDES[candidate.option.선택] === favours) {
+      candidate.starterOut = "with";
+      ranked.splice(ranked.indexOf(candidate), 1);
+      ranked.unshift(candidate);
+    } else if (ranked[0] && TEAM_MARKETS.has(ranked[0].option.market)) {
+      ranked[0].starterOut = "against";
+    }
+  }
   // One line per market: the main pick, then the best remaining side of each other market.
   return ranked.filter((row, index) => ranked.findIndex((other) => other.option.market === row.option.market) === index);
 }
@@ -55,7 +70,7 @@ export function savedGamePick(game) {
     || Date.parse(record.kickoff) !== start || !(captured < start - 1800000) || !(pick.odds > 1)) return null;
   return { option: { market: pick.market, label: pick.label, line: pick.line, 선택: pick.selection, 배당: pick.odds,
     게임번호: pick.game_no, selection_id: pick.selection_id, offer_id: pick.offer_id, 시장확률: pick.probability },
-    probability: pick.probability,
+    probability: pick.probability, ...(pick.starter_out ? { starterOut: pick.starter_out } : {}),
     record: { ...game.prediction_record, prediction_snapshot_id: record.prediction_snapshot_id,
       captured_at: record.captured_at, kickoff: record.kickoff, market: pick.market, label: pick.label,
       selection: pick.selection, selection_id: pick.selection_id, offer_id: pick.offer_id, odds: pick.odds,
@@ -87,17 +102,20 @@ const SWITCH = 0.01;
  * The pick to show between T-30 and the start when prices no longer favour the saved one, else null.
  * A lead under one point is ignored so near-even picks do not flip back and forth. Grading keeps the saved pick.
  */
-export function livePick(saved, latest, sport) {
+export function livePick(saved, latest, sport, news = null) {
   if (!saved || !latest?.length) return null;
   const { option } = saved;
   const rows = latest.filter((row) => String(row.게임번호) === String(option.게임번호) && row.market === option.market);
   const index = rows.findIndex((row) => row.선택 === option.선택);
-  const next = gamePicks(latest, sport)[0];
-  if (index < 0 || !next) return null;
+  const next = gamePicks(latest, sport, news)[0];
+  if (!next) return null;
+  const samePick = next.option.market === option.market && next.option.선택 === option.선택
+    && (next.option.label || "") === (option.label || "");
+  if (sport === "bk" && next.starterOut === "with" && !samePick) return next;
+  if (index < 0) return null;
   // The saved line is off sale once it moves, so today's best pick replaces it.
   if ((rows[index].label || "") !== (option.label || "")) return next;
-  if (next.option.market === option.market && next.option.선택 === option.선택
-    && (next.option.label || "") === (option.label || "")) return null;
+  if (samePick) return null;
   const prices = rows.map((row) => row.배당);
   if (prices.some((price) => !Number.isFinite(price) || price <= 1)) return null;
   return next.probability - fairProbability(prices, index, sport) >= SWITCH - 1e-9 ? next : null;

@@ -228,6 +228,15 @@ def _recorded_payload(game, snapshot, existing):
     return payload
 
 
+def _deduplication_key(signature, predictions, existing):
+    """Absence news can be withdrawn. Chain that change to the revision before it, so that
+    returning to earlier content (A, B, A) is a new record instead of a duplicate of the first."""
+    said = lambda payload: ((payload or {}).get("game_pick") or {}).get("starter_out")
+    if existing is None or said(predictions) == said(existing.get("predictions")):
+        return signature
+    return hashlib.sha256(f"{existing['snapshot_id']}:{signature}".encode("utf-8")).hexdigest()
+
+
 def _requires_featured_cutoff(predictions, existing):
     return bool(predictions.get("featured_pick")
                 or ((existing or {}).get("predictions") or {}).get("featured_pick"))
@@ -454,7 +463,7 @@ class PredictionRuntime:
             market_observed_at=market_observed_at,
             features=features,
             predictions=predictions,
-            deduplication_key=new_signature,
+            deduplication_key=_deduplication_key(new_signature, predictions, existing),
             freeze_at_t30=_requires_featured_cutoff(predictions, existing),
         )
         self._remember(result)
@@ -503,7 +512,7 @@ class PredictionRuntime:
                 "market_observed_at": entry["market_observed_at"],
                 "features": features,
                 "predictions": predictions,
-                "deduplication_key": new_signature,
+                "deduplication_key": _deduplication_key(new_signature, predictions, existing),
                 "freeze_at_t30": _requires_featured_cutoff(predictions, existing),
             })
             indexes.append(index)
