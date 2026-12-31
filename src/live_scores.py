@@ -28,6 +28,7 @@ import difflib
 import json
 import re
 import sys
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -64,6 +65,8 @@ SCHEDULE_TIMEOUT = (3, 8)
 SITUATION_TIMEOUT = (3, 6)
 FETCH_BUDGET_SECONDS = 120  # leave time to persist before supervisor's 180s limit
 SITUATION_LIMIT = 12
+NAVER_RETRY_SECONDS = 900  # 보조 원천이 모두 실패하면 이 시간 동안 다시 묻지 않는다
+NAVER_DOWN_MARK = Path(tempfile.gettempdir()) / "proodd_naver_scores_down"
 
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
       "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36")
@@ -588,6 +591,28 @@ def collect_schedules(days: list[str], deadline: float | None = None) -> list[di
         return list(pool.map(lambda job: _schedule_job(job, deadline), jobs))
 
 
+def _naver_down() -> bool:
+    """네이버 전체 장애를 기록한 지 얼마 안 됐는지. 재시작하면 다시 확인한다."""
+    try:
+        return 0 <= time.time() - NAVER_DOWN_MARK.stat().st_mtime < NAVER_RETRY_SECONDS
+    except OSError:
+        return False
+
+
+def collect_with_naver_backoff(days: list[str], deadline: float | None, naver_down: bool) -> list[dict]:
+    """네이버가 응답하지 않는 동안 기본 원천(NAMED)만 받아 점수 주기를 지킨다.
+
+    건너뛴 네이버 일정은 실패로 남겨 이전에 받은 경기를 그대로 보존한다.
+    """
+    if not naver_down:
+        return collect_schedules(days, deadline)
+    with ThreadPoolExecutor(max_workers=FETCH_WORKERS) as pool:
+        named = list(pool.map(lambda day: _schedule_job(("named", day), deadline), days))
+    return [row for day, result in zip(days, named) for row in (
+        *({"source": "naver", "league": league, "day": day, "payload": None,
+           "observed_at": None, "error": "naver_backoff"} for league in CATS), result)]
+
+
 def named_baseball_situation(raw: dict) -> dict:
     """Read current occupants, never starters or an earlier play's runners."""
     if raw.get("gameStatus") != "IN_PROGRESS":
@@ -746,7 +771,13 @@ def main() -> int:
     # Same deadline/checkpoint principle as PR #169, with today first and row
     # timestamps preserved. No historical scan or optional relay can block the
     # first successful score publication.
-    results = collect_schedules([today], deadline)
+    naver_down = _naver_down()
+    results = collect_with_naver_backoff([today], deadline, naver_down)
+    naver = [row for row in results if row.get("source") == "naver"]
+    if not naver_down and naver and all(row["error"] for row in naver):
+        naver_down = True
+        NAVER_DOWN_MARK.touch()
+        print("네이버 일정 전체 실패 — 한동안 기본 원천만 수집", flush=True)
     if not any(r["error"] is None for r in results):
         raise RuntimeError("all current-day score sources failed; previous artifact unchanged")
     pending = [{"source": "named" if league == "named" else "naver", "league": league,
@@ -759,7 +790,7 @@ def main() -> int:
     persist_artifact("live_scores", checkpoint, OUT, indent=None)
     print(f"실시간 점수 현재일 저장 · {len(games)}건 · {time.monotonic() - started:.1f}s", flush=True)
 
-    results.extend(collect_schedules(other_days, deadline))
+    results.extend(collect_with_naver_backoff(other_days, deadline, naver_down))
     games = schedule_games(results, alias)
     # Local identity matching is required even when the network budget expires.
     named = [g for g in games if g.get("source") == "named"]

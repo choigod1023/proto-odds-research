@@ -29,7 +29,7 @@ import sys
 import threading
 import time
 from contextlib import contextmanager, nullcontext
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 REPO = Path(os.environ.get("REPO_DIR", "/data/repo"))
@@ -269,7 +269,13 @@ _supervisor_started = time.monotonic()
 _market_refresh_ok = None              # (monotonic, UTC ISO) 마지막 시장 판정 성공
 _odds_collection_ok = None             # (monotonic, UTC ISO) 마지막 배당 수집 성공
 PUBLISH_EVERY = 1800       # 선발·최근 흐름을 반영한 전체 판정은 30분마다
-HEAVY_EVERY_N = 12         # 무거운 단계는 12번에 한 번 (= 6시간)
+# 전체 재계산은 과거 이력 통계라 하루 한 번이면 된다. 2026-12-31 재시작 직후 첫 주기에
+# 전체 재계산이 끼어들어 CPU 제한(steal 62%) 속에서 한 시간 넘게 자리를 잡았고,
+# 그동안 시장 판정이 멈춰 저녁 경기 화면이 "재계산 대기"로 남았다. 재시작 횟수와
+# 무관하게 경기가 적은 새벽에만 돌린다.
+HEAVY_HOURS_KST = range(3, 7)
+HEAVY_MIN_AGE_SECONDS = 12 * 3600
+HEAVY_MAX_AGE_SECONDS = 72 * 3600   # 새벽 주기를 계속 놓쳤을 때만 시간과 무관하게 실행
 
 
 def log(msg: str) -> None:
@@ -810,6 +816,9 @@ def run_looper(name: str, cmd: list[str], interval: int,
         delay = interval if rc == 0 else min(60, interval)
         if name in TIPSTER_LOOPERS or name == 'KBO M0 사전예측':
             delay = interval  # Do not hammer public publishers during outages.
+        if name == "KBL 핸디캡 모의비교" and rc != 0:
+            # 원천 접속 실패마다 1분 뒤 재시도하면 점수 수집과 잠금·CPU를 계속 다툰다.
+            delay = min(600, interval)
         if name == "실시간 배당" and market_retry:
             delay = retry_window.delay
         log(f"{name} 종료(rc={rc}) — {delay}s 후 재시작")
@@ -1120,6 +1129,21 @@ def _run_steps(steps: list) -> None:
                 break
 
 
+def _heavy_due(generated_at: str | None, now: datetime | None = None) -> bool:
+    """마지막 전체 재계산 시각과 한국 시각으로 이번 주기의 전체 실행 여부를 정한다."""
+    now = now or datetime.now(timezone.utc)
+    try:
+        made = datetime.fromisoformat(generated_at)
+        if made.tzinfo is None:
+            made = made.replace(tzinfo=timezone.utc)
+        age = (now - made).total_seconds()
+    except (TypeError, ValueError):
+        age = HEAVY_MIN_AGE_SECONDS  # 시각을 모르면 새벽까지 기다린다.
+    hour = now.astimezone(timezone(timedelta(hours=9))).hour
+    return age >= HEAVY_MAX_AGE_SECONDS or (
+        hour in HEAVY_HOURS_KST and age >= HEAVY_MIN_AGE_SECONDS)
+
+
 def _run_publish_cycle(n: int) -> None:
     """한 번의 산출물 갱신 주기를 실행한다."""
     if os.environ.get("PROODD_DB_PATH"):
@@ -1127,9 +1151,13 @@ def _run_publish_cycle(n: int) -> None:
         from runtime_db import RuntimeDatabase
         meta = RuntimeDatabase().dataset_metadata("processed_games")
         missing = meta is None or not meta["row_count"]
+        generated_at = None if missing else meta["generated_at"]
     else:
-        missing = not (REPO / "data" / "processed" / "games.csv").exists()
-    heavy = (n % HEAVY_EVERY_N == 0) or missing
+        games = REPO / "data" / "processed" / "games.csv"
+        missing = not games.exists()
+        generated_at = None if missing else datetime.fromtimestamp(
+            games.stat().st_mtime, timezone.utc).isoformat()
+    heavy = missing or _heavy_due(generated_at)
     if missing and n:
         log("경기 데이터셋이 없다 — 무거운 단계를 앞당겨 실행한다")
 
@@ -1151,7 +1179,7 @@ def _run_publish_cycle(n: int) -> None:
 def run_publish() -> None:
     """산출물 갱신.
 
-    가벼운 단계는 30분마다, 무거운 단계는 12번에 한 번만 낀다.
+    가벼운 단계는 30분마다, 무거운 단계는 하루 한 번 한국 시각 새벽에만 낀다.
     화면에서 자주 바뀌어야 하는 건 오늘의 픽·해설뿐이고 그 생성기들은
     발매 회차를 직접 긁으므로, 무거운 통계 재계산 없이도 새 값이 나온다.
 

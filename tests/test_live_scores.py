@@ -601,3 +601,38 @@ def test_relay_limit_and_timestamp_does_not_refresh_score_timestamp(monkeypatch)
     assert len(calls) == ls.SITUATION_LIMIT
     assert games[0]["situation_observed_at"] == "2026-09-05T06:31:00Z"
     assert all(g["observed_at"] == "2026-09-05T06:30:00Z" for g in games)
+
+
+@pytest.fixture(autouse=True)
+def _naver_mark(monkeypatch, tmp_path):
+    monkeypatch.setattr(ls, "NAVER_DOWN_MARK", tmp_path / "naver_down")
+
+
+def test_naver_outage_skips_naver_until_retry_time_and_keeps_named(monkeypatch):
+    import os, time
+    asked = []
+    def job(job, deadline=None):
+        asked.append(job)
+        league, day = job
+        ok = league == "named"
+        return {"source": "named" if ok else "naver", "league": league, "day": day,
+                "payload": {} if ok else None, "observed_at": "2026-12-31T09:00:00+00:00" if ok else None,
+                "error": None if ok else "ReadTimeout: x"}
+    monkeypatch.setattr(ls, "_schedule_job", job)
+    monkeypatch.setattr(ls, "_aliases", lambda: {})
+    monkeypatch.setattr(ls, "_previous_games", lambda: [])
+    monkeypatch.setattr(ls, "_proto_games", lambda: [])
+    saved = []
+    monkeypatch.setattr(ls, "persist_artifact", lambda name, doc, *a, **k: saved.append(deepcopy(doc)))
+    assert ls.main() == 0
+    assert sum(league != "named" for league, _ in asked) == len(ls.CATS)  # 오늘 한 번만
+    assert sum(league == "named" for league, _ in asked) == 5
+    assert saved[-1]["partial"] is True and len(saved[-1]["source_status"]) == 25
+    asked.clear()
+    assert ls.main() == 0
+    assert all(league == "named" for league, _ in asked)
+    old = time.time() - ls.NAVER_RETRY_SECONDS - 1
+    os.utime(ls.NAVER_DOWN_MARK, (old, old))
+    asked.clear()
+    assert ls.main() == 0
+    assert any(league != "named" for league, _ in asked)
