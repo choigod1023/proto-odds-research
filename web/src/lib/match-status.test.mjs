@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { decisionFrozen, gamePhase, liveFeedWithFallback, recommendationOutcome } from "./match-status.js";
+import { decisionFrozen, gamePhase, liveFeedWithFallback, recommendationOutcome, scheduledAt } from "./match-status.js";
 
 test("static live feed is used while the collector endpoint is unavailable", () => {
   const fallback = { generated_at: "2026-09-02T13:16:30Z", games: [{ status: "RESULT" }] };
@@ -57,4 +57,11 @@ test("사전 저장 추천만 적중과 실패로 표시한다", () => {
   assert.equal(recommendationOutcome({ prediction_record: { result: "miss" } }).label, "적중실패");
   assert.equal(recommendationOutcome({}).state, "unrecorded");
   assert.equal(recommendationOutcome({}).label, "사전 예측 기록 없음");
+});
+
+test("새해 1회차의 12월 경기는 전년도 시각으로 읽는다", () => {
+  const at = (game) => new Date(scheduledAt(game)).toISOString();
+  assert.equal(at({ year: 2027, round: 1, date: "12.31(목) 21:30" }), "2026-12-31T12:30:00.000Z");
+  assert.equal(at({ year: 2027, round: 1, date: "01.01(금) 14:00" }), "2027-01-01T05:00:00.000Z");
+  assert.equal(at({ year: 2026, round: 155, date: "12.31(목) 19:00" }), "2026-12-31T10:00:00.000Z");
 });

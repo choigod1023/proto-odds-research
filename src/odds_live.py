@@ -31,12 +31,12 @@ from copy import deepcopy
 import re
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from snapshot import find_live_rounds, _fetch, _fetch_observation, UNPLAYED  # noqa: E402
-from wisetoto import CACHE, _session                   # noqa: E402
+from wisetoto import CACHE, _session, get_current_round, proto_seasons  # noqa: E402
 from runtime_db import (export_site_artifacts, load_artifact,  # noqa: E402
                         persist_artifact, database_enabled, RuntimeDatabase)
 from live_market_refresh import refresh_once           # noqa: E402
@@ -104,7 +104,11 @@ def collect(previous_picks: dict | None = None,
             print(f"  [{year}-{rnd}] K리그 배당 원본 보존 실패: {type(exc).__name__}", flush=True)
         return rows
 
-    season = datetime.now(timezone.utc).year
+    now = datetime.now(timezone(timedelta(hours=9)))
+    if _around_new_year(now):
+        seasons = _rounds_around_new_year(sess, fetch, proto_seasons(now), previous_odds)
+        return _document(fetch, seasons)
+    season = now.year
     hint = _start_hint(season)
     # 운영에서는 회차 HTML 캐시를 쓰지 않는다. 캐시가 비었다고 1회차부터
     # 12개만 훑으면 100회차대의 현재 발매에 영원히 도달하지 못한다.
@@ -151,15 +155,52 @@ def collect(previous_picks: dict | None = None,
     if not rounds:
         print(f"  [{season}] 발매 회차를 찾지 못함 — hint={hint} "
               f"· known={known_rounds}", flush=True)
+    return _document(fetch, {rnd: season for rnd in rounds})
 
+
+def _around_new_year(now) -> bool:
+    """회차 번호가 1로 돌아간 뒤 전년도 번호가 화면 자료에서 사라질 때까지."""
+    return (now.month, now.day) >= (12, 25) or now.month <= 2
+
+
+def _rounds_around_new_year(sess, fetch, years: list[int], previous_odds: dict | None) -> dict[int, int]:
+    """연말연시의 {발매 회차: 연도}. 회차 번호가 1로 돌아가 번호만으로는 이어 찾을 수 없다."""
+    before = {int(rnd): int(year) for rnd, year in ((previous_odds or {}).get("seasons") or {}).items()}
+    before = before or {int(rnd): min(years) for rnd in (previous_odds or {}).get("rounds") or []}
+    found: dict[int, int] = {}
+    for year in years:
+        probe = {rnd for rnd, season in before.items() if season == year}
+        try:
+            current = get_current_round(year, sess)
+        except Exception as e:                          # noqa: BLE001
+            print(f"  [{year}] 현재 회차 확인 오류 {type(e).__name__}", flush=True)
+            current = None
+        if current:
+            probe |= {rnd for rnd in (current[0] - 1, current[0], current[0] + 1) if rnd >= 1}
+        for rnd in sorted(probe):
+            try:
+                rows = fetch(year, rnd)
+            except Exception as e:                      # noqa: BLE001
+                print(f"  [{year}-{rnd}] 회차 확인 오류 {type(e).__name__}", flush=True)
+                continue
+            # 방금 끝난 회차도 마지막 결과가 정산에 닿도록 다음 회차까지 유지한다.
+            closing = rnd in before and current is not None and rnd >= current[0] - 1
+            if rows and (closing or any(r.result in UNPLAYED for r in rows)):
+                found[rnd] = year
+                print(f"  발매중: {year}-{rnd}회차", flush=True)
+    return found
+
+
+def _document(fetch, seasons: dict[int, int]) -> dict:
+    rounds = sorted(seasons)
     odds: dict[str, dict[str, list[float]]] = {}
     markets: dict[str, dict[str, dict]] = {}
     n = 0
     for rnd in rounds:
         try:
-            rows = fetch(season, rnd)
+            rows = fetch(seasons[rnd], rnd)
         except Exception as e:                          # noqa: BLE001
-            print(f"  [{season}-{rnd}] 오류 {type(e).__name__}: {e}", flush=True)
+            print(f"  [{seasons[rnd]}-{rnd}] 오류 {type(e).__name__}: {e}", flush=True)
             continue
         if not rows:
             continue
@@ -186,6 +227,7 @@ def collect(previous_picks: dict | None = None,
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "rounds": rounds,
+        "seasons": {str(rnd): seasons[rnd] for rnd in rounds},
         "n": n,
         "odds": odds,
         # 가격만 보내면 기존 picks 문서가 options=[]인 경기를 복구할 수 없다.
@@ -270,6 +312,7 @@ def _carry_forward_prices(current: dict, previous: dict | None) -> dict:
         current["markets"] = previous["markets"]
     if not current.get("rounds") and previous.get("rounds"):
         current["rounds"] = previous["rounds"]
+        current["seasons"] = previous.get("seasons") or {}
     if not current.get("n"):
         current["n"] = sum(len(bucket) for bucket in
                            (current.get("odds") or {}).values())
