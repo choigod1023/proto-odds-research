@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import json
 import gc
+import hashlib
 import re
 import sqlite3
 import sys
+import tempfile
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -43,6 +45,11 @@ KST = ZoneInfo("Asia/Seoul")
 # was OOM-killed at ~826 MB on a 1 GB machine. The immutable ledger keeps
 # every prediction and settlement; this only bounds the display document.
 LIVE_RETENTION_DAYS = 7
+# 원장 검증은 매번 전체 해시를 확인해 CPU를 20초쯤 쓴다. 1~2분마다 돌면 이것만으로
+# shared-cpu-2x 할당량(0.125코어)을 넘어 서버 전체가 느려진다(2026-12-31 실측).
+# 직전 실행이 "변경 없음"이었고 입력도 같으면 이 시간 동안 원장을 다시 열지 않는다.
+UNCHANGED_SKIP_SECONDS = 600
+UNCHANGED_MARK = Path(tempfile.gettempdir()) / "proodd_market_unchanged"
 
 
 def _key(round_no, date, home, away) -> tuple[str, str, str, str]:
@@ -860,7 +867,39 @@ def _settle_live_market_results_locked(live_odds: dict, runtime: PredictionRunti
     return sum(result.appended for result in runtime.settle_latest_batch(pending))
 
 
-def refresh_once(live_odds: dict | None = None) -> int:
+def _unchanged_key(document: dict, live_odds: dict) -> str:
+    """원장 단계의 결과를 바꿀 수 있는 입력. 진행 중인 경기의 시계("90'")는 뺀다."""
+    settled = [
+        (round_no, number, row.get("market"), row.get("label"), row.get("n_way"), row.get("result"))
+        for round_no, markets in sorted((live_odds.get("markets") or {}).items())
+        for number, row in sorted(markets.items())
+        if row.get("result") in {"취소", "연기", "중단", "무효"}
+        or winner_index(row.get("n_way"), row.get("result")) is not None
+    ]
+    events = []
+    if database_enabled():
+        from runtime_db import RuntimeDatabase
+        database = RuntimeDatabase()
+        for stream in ("absence_news_v1", "futurepick_public_pick_v1"):
+            row = database.latest_event(stream) or {}
+            events.append((row.get("pick_id"), row.get("observed_at"), row.get("event_type")))
+        try:
+            events.append(database.settlement_input_revisions())
+        except sqlite3.Error:
+            events.append(time.time())      # 확인하지 못하면 생략하지 않고 다시 판정한다
+    body = json.dumps([document.get("generated_at"), settled, events], ensure_ascii=False, default=str)
+    return hashlib.sha256(body.encode()).hexdigest()
+
+
+def _recently_unchanged(key: str) -> bool:
+    try:
+        return (0 <= time.time() - UNCHANGED_MARK.stat().st_mtime < UNCHANGED_SKIP_SECONDS
+                and UNCHANGED_MARK.read_text(encoding="utf-8") == key)
+    except OSError:
+        return False
+
+
+def refresh_once(live_odds: dict | None = None, *, skip_unchanged: bool = False) -> int:
     started = time.monotonic()
     cpu_started = time.process_time()
 
@@ -889,6 +928,10 @@ def refresh_once(live_odds: dict | None = None) -> int:
     # Before the decision, so that expired news never reaches a new record.
     news_changed = starter_out.attach_recent(document)
     document, changed = refresh_document(document, live_odds)
+    unchanged_key = _unchanged_key(document, live_odds) if skip_unchanged else ""
+    if skip_unchanged and not changed and not news_changed and _recently_unchanged(unchanged_key):
+        print("경량 시장 판정 입력 동일 — 원장 재검증 생략")
+        return 0
     observed_at = str(live_odds.get("generated_at") or "")
     try:
         runtime = PredictionRuntime(PREDICTION_LEDGER)
@@ -932,6 +975,8 @@ def refresh_once(live_odds: dict | None = None) -> int:
                 attached += 1
         if not changed and not settled and not attached and not summaries_changed:
             print("경량 시장 판정 변경 없음")
+            if skip_unchanged:
+                UNCHANGED_MARK.write_text(unchanged_key, encoding="utf-8")
             return 0
     except (LedgerCorruptionError, LedgerConflictError,
             LedgerLockTimeout, PredictionLedgerError) as exc:
@@ -955,7 +1000,7 @@ def refresh_once(live_odds: dict | None = None) -> int:
 def main(argv: list[str]) -> int:
     loop = int(argv[argv.index("--loop") + 1]) if "--loop" in argv else 0
     while True:
-        result = refresh_once()
+        result = refresh_once(skip_unchanged=True)
         if not loop:
             return result
         time.sleep(loop)

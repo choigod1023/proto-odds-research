@@ -5,7 +5,7 @@ from src import odds_live, live_market_refresh
 
 @pytest.mark.parametrize("result", [0, 1])
 def test_market_cli_preserves_refresh_exit_code(monkeypatch, result):
-    monkeypatch.setattr(live_market_refresh, "refresh_once", lambda: result)
+    monkeypatch.setattr(live_market_refresh, "refresh_once", lambda **_k: result)
     assert live_market_refresh.main(["refresh"]) == result
 
 
