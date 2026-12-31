@@ -269,10 +269,15 @@ def test_restart_refreshes_site_before_heavy_pipeline(tmp_path, monkeypatch):
     monkeypatch.setattr(supervisor, "PUBLISH", ["heavy"])
     monkeypatch.setattr(supervisor, "_run_steps", lambda steps: calls.append(steps[0]))
     monkeypatch.setattr(supervisor, "push_data", lambda: calls.append("push"))
+    monkeypatch.setattr(supervisor, "_heavy_due", lambda generated_at: True)
+    monkeypatch.setattr(supervisor, "_heavy_attempted", None)
 
     supervisor._run_publish_cycle(0)
 
     assert calls == ["light", "push", "heavy", "light", "push", "enrich", "push"]
+    calls.clear()
+    supervisor._run_publish_cycle(1)  # 자료 시각이 그대로여도 같은 새벽에 반복하지 않는다.
+    assert calls == ["light", "push", "enrich", "push"]
 
 
 def test_restart_clears_nested_prediction_ledger_lock(tmp_path, monkeypatch):
@@ -317,3 +322,31 @@ def test_large_collectors_share_publish_memory_gate():
 def test_live_server_cors_accepts_frontend_cache_control_header():
     allowed = {value.strip().lower() for value in supervisor.CORS_REQUEST_HEADERS.split(",")}
     assert "cache-control" in allowed
+
+
+def test_restart_in_the_evening_skips_heavy_pipeline(tmp_path, monkeypatch):
+    (tmp_path / "data" / "processed").mkdir(parents=True)
+    (tmp_path / "data" / "processed" / "games.csv").write_text("ok\n", encoding="utf-8")
+    calls = []
+    monkeypatch.delenv("PROODD_DB_PATH", raising=False)
+    monkeypatch.setattr(supervisor, "REPO", tmp_path)
+    monkeypatch.setattr(supervisor, "PUBLISH_LIGHT", ["light"])
+    monkeypatch.setattr(supervisor, "PUBLISH_ENRICH", ["enrich"])
+    monkeypatch.setattr(supervisor, "PUBLISH", ["heavy"])
+    monkeypatch.setattr(supervisor, "_run_steps", lambda steps: calls.append(steps[0]))
+    monkeypatch.setattr(supervisor, "push_data", lambda: calls.append("push"))
+    supervisor._run_publish_cycle(0)
+    assert calls == ["light", "push", "enrich", "push"]
+
+
+def test_heavy_pipeline_runs_once_a_day_before_dawn():
+    from datetime import datetime, timedelta, timezone
+    kst = timezone(timedelta(hours=9))
+    evening = datetime(2026, 12, 31, 18, 0, tzinfo=kst)
+    dawn = datetime(2027, 1, 1, 4, 0, tzinfo=kst)
+    ago = lambda now, hours: (now - timedelta(hours=hours)).isoformat()
+    assert not supervisor._heavy_due(ago(evening, 14), evening)
+    assert supervisor._heavy_due(ago(dawn, 24), dawn)
+    assert not supervisor._heavy_due(ago(dawn, 1), dawn)
+    assert supervisor._heavy_due(ago(evening, 80), evening)
+    assert not supervisor._heavy_due(None, evening) and supervisor._heavy_due(None, dawn)
