@@ -6,7 +6,7 @@ the start, and the final score. The side that gains is the opponent of a newly
 missing player, or the team of a returning one. The rule was fixed on 2026-12-28,
 before any result was scored: no verdict below MIN_GAMES, and only an interval
 excluding zero counts. Everything is recomputed from append-only records.
-Reference only: nothing here reaches a probability or a pick.
+Reference only: nothing here reaches a probability or a pick (starter_out.py does).
 """
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone

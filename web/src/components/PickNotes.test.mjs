@@ -28,6 +28,13 @@ test("a frozen pick stays put while the note reports the new price and the outsi
       { team: "서울삼성", player: "최견본", status: "결장", publisher: "K-lineup", url: "https://klineup.com/kbl", at: "12.25 09:00" }] };
     assert.match(show(absent), /결장 보도[\s\S]*서울SK: 김가상, 박시험\(불투명\)서울삼성: 최견본출처 루키 12\.25 14:00, K-lineup 12\.25 09:00/);
     assert.match(show({ absences: ["12.31 23:00", "01.01 10:00"].map((at) => ({ ...absent.absences[1], player: at, at })) }), /K-lineup 01\.01 10:00/);
+    assert.match(show(absent), /참고용/);
+    assert.match(show({ ...absent, league: "KBL" }), /주전의 첫 결장만 픽에 반영/);
+    const news = (starterOut, extra = {}) => renderToStaticMarkup(createElement(PickNotes, { pick: { ...now, starterOut }, frozen: true,
+      game: { sport: "bk", league: "KBL", starter_out: { favours: "away", out: [{ team: "서울SK", player: "김가상", minutes: 30 }] } }, ...extra })).replace(/<[^>]*>/g, "");
+    assert.match(news("with"), /상대 주전이 이번 경기부터 빠집니다서울SK 김가상그래서 이 픽을 먼저/);
+    assert.match(news("against"), /고른 팀의 주전이[\s\S]*오늘의 두 경기에서는 뺍니다/);
+    assert.match(news("with", { replaced: pick }), /상대 주전 결장 소식으로 픽을 바꿨습니다30분 전/);
     const html = (links) => renderToStaticMarkup(createElement(PickNotes, { game: { sport: "bk", ...absent }, pick, links }));
     assert.match(html(true), /href="https:\/\/www\.rookie\.co\.kr/);
     assert.doesNotMatch(html(false), /<a /);

@@ -1726,6 +1726,9 @@ def main() -> int:
     commentary_llm.flush()      # 캐시 저장 + 이번 주기 호출/적중 요약
 
     out.sort(key=lambda g: (g["date"], g["home"]))
+    import starter_out
+    # The pick recorded below may depend on this news.
+    starter_out.attach_recent({"live": [g for g in out if g["status"] != "정산"], "past": [g for g in out if g["status"] == "정산"]})
     # Outside a session every append verifies and decodes the complete ledger
     # again beside the runtime's own copy. Verify it once and share that copy.
     with prediction_runtime.settlement_session():

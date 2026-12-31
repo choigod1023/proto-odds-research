@@ -20,6 +20,7 @@ export function GamePickPerformance({ data }) {
       const row = data.regions?.[key];
       return row?.decided > 0 && <p key={key} className="tnum my-0">{label} · 적중률 {percent(row.hit_rate)} ({row.hits}/{row.decided}) · 배당 기준 예상 {percent(row.expected_hit_rate)} · 수익률 {percent(row.roi)}</p>;
     })}
+    {Object.entries(data.starter_out?.leagues || {}).map(([league, row]) => row.decided > 0 && <p key={league} className="tnum my-0">상대 주전 첫 결장 · {league} · 적중률 {percent(row.hit_rate)} ({row.hits}/{row.decided}) · 배당 기준 예상 {percent(row.expected_hit_rate)} · 수익률 {percent(row.roi)}</p>)}
     {data.regions && data.settled > 0 && data.settled < 300 && <p className="my-1 text-ink3">경기 수가 적으면 하루 결과로도 크게 바뀝니다. 예상 적중률과 함께 보세요.</p>}
   </section>;
 }

@@ -7,6 +7,10 @@ removal has the lower log loss except in basketball, which keeps the proportiona
 All sports, 39,426 fixtures: hit 66.5%, ROI -10.1%. Still a losing bet on average, so
 records stay unapproved in recommendation_policy.
 Mirror of web/src/lib/game-pick.js.
+A starter missing his first game (starter_out.py): KBL 2023-2026, 119 fixtures whose best
+winner or handicap side faced such a team hit 78.2% against 65.0% in the price (ROI +6.1%,
+95% -4.8..+16.5). Basketball puts that side first; volleyball only marks it, being untested.
+The probability stays the one in the price, and the pick never flips to the underdog.
 """
 from collections import defaultdict
 import math
@@ -19,6 +23,8 @@ VERSION = "all-market-pick-v2"
 # Picks frozen under v1 are still shown and graded, but counted apart.
 VERSIONS = ("all-market-pick-v1", VERSION)
 WINNER_MARKETS = {"승패", "승무패"}
+TEAM_MARKETS = WINNER_MARKETS | {"핸디캡"}
+TEAM_SIDES = {"홈": "home", "핸디홈": "home", "원정": "away", "핸디원정": "away"}
 LINE_MARKETS = {"핸디캡", "언더오버"}
 # Mirror of HOME_LEAGUES in web/src/lib/pair-picks.js: Korea and Asia, reported apart.
 HOME_LEAGUES = frozenset({
@@ -64,8 +70,21 @@ def choose(game):
             offer_id=row["offer_id"], market=market, label=label, line=line, selection=row["선택"],
             game_no=number, odds=price, settlement_rule=rule,
             probability=round(fair(prices)[prices.index(price)], 9)))
-    return min(ranked, key=lambda pick: (-pick["probability"], pick["odds"], pick["selection_id"]),
-               default=None)
+    ranked.sort(key=lambda pick: (-pick["probability"], pick["odds"], pick["selection_id"]))
+    first = ranked[0] if ranked else None
+    favours = (game.get("starter_out") or {}).get("favours") if game.get("sport") in ("bk", "vl") else None
+    if favours not in ("home", "away"):
+        return first
+    candidate = next((pick for pick in ranked if pick["market"] in TEAM_MARKETS), None) if game["sport"] == "bk" else first
+    if candidate and TEAM_SIDES.get(candidate["selection"]) == favours:
+        if candidate is not first:
+            candidate["replaced"] = {key: first[key] for key in
+                ("selection_id", "market", "label", "line", "selection", "odds", "probability")}
+        candidate["starter_out"] = "with"
+        return candidate
+    if first and first["market"] in TEAM_MARKETS:
+        first["starter_out"] = "against"
+    return first
 
 
 def _region(records):
@@ -87,6 +106,12 @@ def attach(document, records):
     summary["regions"] = {
         "home": _region([record for record in current if record.get("league") in HOME_LEAGUES]),
         "overseas": _region([record for record in current if record.get("league") not in HOME_LEAGUES])}
+    summary["starter_out"] = {tag: _region([record for record in current
+        if record["pick"].get("starter_out") == tag]) for tag in ("with", "against")}
+    # Only KBL has a past test, so each league shows for itself whether the rule holds.
+    used = [record for record in current if record["pick"].get("starter_out") == "with"]
+    summary["starter_out"]["leagues"] = {league: _region([record for record in used if record.get("league") == league])
+                                         for league in sorted({record.get("league") or "" for record in used})}
     changed = document.get("game_pick_performance") != summary
     document["game_pick_performance"] = summary
     for section in ("live", "past"):

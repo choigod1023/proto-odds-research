@@ -7,6 +7,8 @@ export const HOME_LEAGUES = new Set(["KBL", "WKBL", "KBO", "NPB", "KOVO남", "KO
 
 /** Picks below this chance are never offered as the day's games (info-research/twofold/floor25.py). */
 export const PAIR_FLOOR = 0.75;
+// KBL picks facing a team whose starter misses his first game: 59 at 65% or more hit 86.4% (info-research/twofold/absence32).
+const NEWS_FLOOR = 0.65;
 
 const teams = (game) => [game.sport, game.date, game.home, game.away].join("|");
 const floor2 = (value) => Math.floor(value * 100 + 1e-9) / 100;
@@ -22,7 +24,8 @@ export function pairValue(legs) {
 
 const best = (rows) => {
   const seen = new Set();
-  const legs = [...rows].sort((a, b) => b.probability - a.probability || a.start - b.start)
+  const legs = [...rows].sort((a, b) => Number(b.starterOut === "with") - Number(a.starterOut === "with")
+    || b.probability - a.probability || a.start - b.start)
     .filter((row) => !seen.has(row.event) && seen.add(row.event)).slice(0, 2);
   return legs.length === 2 ? pairValue(legs) : legs.length === 1 ? { legs } : null;
 };
@@ -35,8 +38,8 @@ export function pairPicks(games, markets, now) {
     if (start == null || !HOME_LEAGUES.has(game.league) || game.status === "배당대기" || game._liveOddsChanged || game._liveStarted
       || start <= now || gamePhase(game, game._liveState, now) !== "upcoming") continue;
     // The last 30 minutes keep the frozen pick: later prices rarely change it and did not pick better.
-    const main = decisionFrozen(game, now) ? savedGamePick(game) : gamePicks(game.options, game.sport)[0];
-    if (!main || main.probability < PAIR_FLOOR) continue;
+    const main = decisionFrozen(game, now) ? savedGamePick(game) : gamePicks(game.options, game.sport, game.starter_out)[0];
+    if (!main || main.starterOut === "against" || main.probability < (main.starterOut === "with" && game.sport === "bk" ? NEWS_FLOOR : PAIR_FLOOR)) continue;
     const offer = markets?.[String(game.round)]?.[String(main.option.게임번호)];
     const date = String(game.date).slice(0, 5), key = `${date}|${game.round}`;
     if (!days.has(key)) days.set(key, { key, date, dateText: game.date, round: game.round, rows: [] });

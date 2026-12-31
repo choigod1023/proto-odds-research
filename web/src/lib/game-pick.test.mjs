@@ -80,3 +80,32 @@ test("a late or mismatched record is not a pregame pick", () => {
   assert.equal(savedGamePick({ ...game, game_pick_record: { ...game.game_pick_record, captured_at: "2099-09-06T08:31:00Z" } }), null);
   assert.equal(savedGamePick({ ...game, game_pick_record: { ...game.game_pick_record, kickoff: "2099-09-07T09:00:00Z" } }), null);
 });
+
+const close = [...rows("1", "승패", "", null, ["홈", "원정"], [1.4, 2.3]),
+  ...rows("3", "언더오버", "U 160.5", 160.5, ["언더", "오버"], [1.3, 2.6], "full:total_half")];
+const news = (favours) => ({ favours, out: [{ team: "나", player: "김가상", minutes: 30 }] });
+test("a first absence on the other side puts our side ahead of a likelier total", () => {
+  assert.equal(names(gamePicks(close, "bk"))[0], "언더오버 언더");
+  const [first, second] = gamePicks(close, "bk", news("home"));
+  assert.deepEqual([first.option.market, first.option.선택, first.starterOut, second.option.market], ["승패", "홈", "with", "언더오버"]);
+  assert.ok(Math.abs(first.probability - 2.3 / 3.7) < 1e-9);
+});
+test("the news never flips a pick to the underdog", () => {
+  assert.deepEqual([names(gamePicks(close, "bk", news("away")))[0], gamePicks(close, "bk", news("away"))[0].starterOut], ["언더오버 언더", undefined]);
+  const [against] = gamePicks(close.slice(0, 2), "bk", news("away"));
+  assert.deepEqual([against.option.선택, against.starterOut], ["홈", "against"]);
+  assert.equal(names(gamePicks(close, "vl", news("home")))[0], "언더오버 언더");
+});
+test("news after T-30 changes the shown pick but not twice", () => {
+  const [total] = gamePicks(close, "bk");
+  assert.equal(livePick(total, close, "bk"), null);
+  const next = livePick(total, close, "bk", news("home"));
+  assert.deepEqual([next.option.market, next.starterOut], ["승패", "with"]);
+  assert.equal(livePick(next, close, "bk", news("home")), null);
+});
+
+test("volleyball news never swaps a frozen pick on a near-even price", () => {
+  const vl = (home, away) => ["홈", "원정"].map((선택, i) => ({ 게임번호: "1", market: "승패", label: "", line: null, n_way: 2,
+    선택, 배당: [home, away][i], selection_id: `s${i}`, offer_id: `o${i}` }));
+  assert.equal(livePick(gamePicks(vl(1.79, 1.8), "vl")[0], vl(1.8, 1.79), "vl", { favours: "away" }), null);
+});
