@@ -53,3 +53,10 @@ def test_next_year_round_becomes_a_pregame_game():
     document, changed = refresh.refresh_document({"live": [], "past": []}, feed, now=clock)
     game, = document["live"]
     assert changed == 1 and game["status"] == "경기전" and game["year"] == 2027 and game["options"]
+
+
+def test_full_generator_reads_each_round_from_its_own_year():
+    from generate_v2 import _round_years
+    published = {"live": [{"round": 155, "year": 2026}], "past": [{"round": 154, "year": 2026}]}
+    assert _round_years({"seasons": {"1": 2027}}, published) == {1: 2027, 154: 2026, 155: 2026}
+    assert _round_years({}, {}) == {}
