@@ -523,6 +523,14 @@ class RuntimeDatabase(DatasetStore):
             for row in connection.execute(sql, params):
                 yield json.loads(row["payload_json"])
 
+    def settlement_input_revisions(self) -> list[Any]:
+        """확정 점수와 결장 추적이 바뀌었는지 알아보는 값. 전체 행은 읽지 않는다."""
+        with self.connect() as connection:
+            results = connection.execute("SELECT max(rowid) FROM match_results").fetchone()[0]
+            absence = connection.execute(
+                "SELECT revision FROM documents WHERE name='absence_tracker_current'").fetchone()
+        return [results, absence["revision"] if absence is not None else None]
+
     def latest_event(self, stream: str) -> dict[str, Any] | None:
         """Exactly the last row of events(), including observed_at/id tie breaking."""
         with self.connect() as connection:

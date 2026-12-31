@@ -883,6 +883,10 @@ def _unchanged_key(document: dict, live_odds: dict) -> str:
         for stream in ("absence_news_v1", "futurepick_public_pick_v1"):
             row = database.latest_event(stream) or {}
             events.append((row.get("pick_id"), row.get("observed_at"), row.get("event_type")))
+        try:
+            events.append(database.settlement_input_revisions())
+        except sqlite3.Error:
+            events.append(time.time())      # 확인하지 못하면 생략하지 않고 다시 판정한다
     body = json.dumps([document.get("generated_at"), settled, events], ensure_ascii=False, default=str)
     return hashlib.sha256(body.encode()).hexdigest()
 

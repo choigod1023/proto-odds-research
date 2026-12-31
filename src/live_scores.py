@@ -607,9 +607,12 @@ def _naver_down() -> bool:
 
 
 def _active_days(now: datetime) -> list[str]:
-    """지금 점수가 움직일 수 있는 날짜. 자정을 넘긴 경기 때문에 오전에는 어제도 본다."""
-    days = [now] if now.hour >= 9 else [now, now - timedelta(days=1)]
-    return [day.strftime("%Y-%m-%d") for day in days]
+    """지금 점수가 움직일 수 있는 날짜.
+
+    어제는 항상 함께 본다. 전날 시작한 해외 경기가 낮까지 이어지고, NAMED는 오늘 경기를
+    전날 응답의 다음 날 목록으로만 주기도 한다.
+    """
+    return [day.strftime("%Y-%m-%d") for day in (now, now - timedelta(days=1))]
 
 
 def collect_with_naver_backoff(days: list[str], deadline: float | None, naver_down: bool) -> list[dict]:

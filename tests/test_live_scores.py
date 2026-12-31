@@ -670,6 +670,7 @@ def test_quick_cycle_asks_only_active_days_and_keeps_other_days_as_observed(monk
     assert games["named:1"]["stale"] is False and games["named:1"]["observed_at"] == previous[0]["observed_at"]
 
 
-def test_active_days_include_yesterday_until_morning():
+def test_active_days_always_include_yesterday():
+    # 전날 시작한 해외 경기의 종료와, 전날 응답에만 실린 오늘 경기를 놓치지 않는다.
     assert ls._active_days(ls.datetime(2027, 1, 1, 1, 0, tzinfo=ls.KST)) == ["2027-01-01", "2026-12-31"]
-    assert ls._active_days(ls.datetime(2026, 12, 31, 19, 0, tzinfo=ls.KST)) == ["2026-12-31"]
+    assert ls._active_days(ls.datetime(2026, 12, 31, 19, 0, tzinfo=ls.KST)) == ["2026-12-31", "2026-12-30"]

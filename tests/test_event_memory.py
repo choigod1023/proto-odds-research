@@ -68,3 +68,24 @@ def test_file_stream_skips_invalid_lines(tmp_path, monkeypatch):
     monkeypatch.setattr(baseball_live_features, 'database_enabled', lambda: False)
     assert list(pickster_eval._jsonl(path)) == [{'n': 1}, {'n': 2}]
     assert list(baseball_live_features._jsonl(path, 'unused')) == [{'n': 1}, {'n': 2}]
+
+
+def test_unchanged_key_sees_new_results_and_absence_updates(tmp_path, monkeypatch):
+    import live_market_refresh as refresh
+    monkeypatch.setenv("PROODD_DB_ENABLED", "1")
+    monkeypatch.setenv("PROODD_DB_PATH", str(tmp_path / "key.sqlite3"))
+    from runtime_db import RuntimeDatabase
+    database = RuntimeDatabase()
+    monkeypatch.setattr(refresh, "database_enabled", lambda: True)
+    key = lambda: refresh._unchanged_key({"generated_at": "x"}, {"markets": {}})
+    first = key()
+    assert key() == first
+    with database.connect() as connection:
+        connection.execute("INSERT INTO match_results VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                           ("proto", 2027, 1, "0710", "2026-12-31T21:30:00", "KBL", "bk", "가", "나",
+                            73, 70, "2026-12-31T14:30:00+00:00", "confirmed"))
+    second = key()
+    assert second != first and key() == second
+    database.put_document("absence_tracker_current", {"players": []})
+    third = key()
+    assert third != second and key() == third
