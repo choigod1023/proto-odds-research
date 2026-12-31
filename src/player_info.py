@@ -250,12 +250,45 @@ def apply_korean_starter_names(games: list[dict], announcements: list[dict]) -> 
     return games
 
 
+NAVER_TIMEOUT = (3, 8)
+NAVER_FAILURE_LIMIT = 2
+
+
+class _NaverAdapter(HTTPAdapter):
+    """네이버가 응답하지 않을 때 무거운 작업 자리를 오래 차지하지 않게 한다.
+
+    요청마다 25초씩 재시도하며 기다리는 동안 배당 수집과 판정이 약 10분 밀렸다
+    (2026-12-31). 짧게 기다리고, 연달아 실패하면 이번 실행에서는 더 묻지 않는다.
+    호출부는 지금까지처럼 요청 실패로 받아 직전 자료를 유지한다.
+    """
+
+    def __init__(self):
+        super().__init__(max_retries=0)
+        self.failures = 0
+
+    def send(self, request, **kwargs):
+        if self.failures >= NAVER_FAILURE_LIMIT:
+            raise requests.ConnectionError("네이버 응답 없음 — 이번 실행에서 생략", request=request)
+        kwargs["timeout"] = NAVER_TIMEOUT
+        try:
+            response = super().send(request, **kwargs)
+        except (requests.ConnectionError, requests.Timeout):
+            self.failures += 1
+            raise
+        self.failures = 0
+        return response
+
+
+_naver_adapter = _NaverAdapter()     # 축구, 농구, 배구가 실패 횟수를 함께 센다
+
+
 def _session() -> requests.Session:
     s = requests.Session()
     retry = Retry(total=3, connect=3, read=3, backoff_factor=.5,
                   status_forcelist=(429, 500, 502, 503, 504), allowed_methods=("GET",))
     s.mount("https://", HTTPAdapter(max_retries=retry))
     s.headers.update({"User-Agent": "proto-odds-research/1.0", "Accept": "application/json"})
+    s.mount("https://api-gw.sports.naver.com/", _naver_adapter)
     return s
 
 
@@ -424,6 +457,7 @@ def collect() -> dict:
     """야구·축구·농구·배구 선수 자료를 합치고, 외부 장애 때 직전 캐시를 유지한다."""
     from runtime_db import RuntimeDatabase, database_enabled
     db = RuntimeDatabase() if database_enabled() else None
+    _naver_adapter.failures = 0
     existing = load_document("player_info", OUT) or {}
     state_doc={}
     # A compact separate document is read by future KBO shadow inference; the
