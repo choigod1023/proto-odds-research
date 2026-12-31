@@ -270,10 +270,14 @@ def test_restart_refreshes_site_before_heavy_pipeline(tmp_path, monkeypatch):
     monkeypatch.setattr(supervisor, "_run_steps", lambda steps: calls.append(steps[0]))
     monkeypatch.setattr(supervisor, "push_data", lambda: calls.append("push"))
     monkeypatch.setattr(supervisor, "_heavy_due", lambda generated_at: True)
+    monkeypatch.setattr(supervisor, "_heavy_attempted", None)
 
     supervisor._run_publish_cycle(0)
 
     assert calls == ["light", "push", "heavy", "light", "push", "enrich", "push"]
+    calls.clear()
+    supervisor._run_publish_cycle(1)  # 자료 시각이 그대로여도 같은 새벽에 반복하지 않는다.
+    assert calls == ["light", "push", "enrich", "push"]
 
 
 def test_restart_clears_nested_prediction_ledger_lock(tmp_path, monkeypatch):

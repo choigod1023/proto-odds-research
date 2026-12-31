@@ -1129,6 +1129,9 @@ def _run_steps(steps: list) -> None:
                 break
 
 
+_heavy_attempted = None  # 내용이 같으면 자료 시각이 그대로라 시도한 시각도 기억한다
+
+
 def _heavy_due(generated_at: str | None, now: datetime | None = None) -> bool:
     """마지막 전체 재계산 시각과 한국 시각으로 이번 주기의 전체 실행 여부를 정한다."""
     now = now or datetime.now(timezone.utc)
@@ -1157,7 +1160,12 @@ def _run_publish_cycle(n: int) -> None:
         missing = not games.exists()
         generated_at = None if missing else datetime.fromtimestamp(
             games.stat().st_mtime, timezone.utc).isoformat()
-    heavy = missing or _heavy_due(generated_at)
+    global _heavy_attempted
+    recent = (_heavy_attempted is not None
+              and time.monotonic() - _heavy_attempted < HEAVY_MIN_AGE_SECONDS)
+    heavy = missing or (_heavy_due(generated_at) and not recent)
+    if heavy:
+        _heavy_attempted = time.monotonic()
     if missing and n:
         log("경기 데이터셋이 없다 — 무거운 단계를 앞당겨 실행한다")
 
