@@ -8,6 +8,7 @@ export const HOME_LEAGUES = new Set(["KBL", "WKBL", "KBO", "NPB", "KOVO남", "KO
 /** Picks below this chance are never offered as the day's games (info-research/twofold/floor25.py). */
 export const PAIR_FLOOR = 0.75;
 // KBL picks facing a team whose starter misses his first game: 59 at 65% or more hit 86.4% (info-research/twofold/absence32).
+// WKBL and volleyball stay at PAIR_FLOOR: no usable past records to test them (info-research/twofold/absence35).
 const NEWS_FLOOR = 0.65;
 
 const teams = (game) => [game.sport, game.date, game.home, game.away].join("|");
@@ -39,7 +40,7 @@ export function pairPicks(games, markets, now) {
       || start <= now || gamePhase(game, game._liveState, now) !== "upcoming") continue;
     // The last 30 minutes keep the frozen pick: later prices rarely change it and did not pick better.
     const main = decisionFrozen(game, now) ? savedGamePick(game) : gamePicks(game.options, game.sport, game.starter_out)[0];
-    if (!main || main.starterOut === "against" || main.probability < (main.starterOut === "with" && game.sport === "bk" ? NEWS_FLOOR : PAIR_FLOOR)) continue;
+    if (!main || main.starterOut === "against" || main.probability < (main.starterOut === "with" && game.league === "KBL" ? NEWS_FLOOR : PAIR_FLOOR)) continue;
     const offer = markets?.[String(game.round)]?.[String(main.option.게임번호)];
     const date = String(game.date).slice(0, 5), key = `${date}|${game.round}`;
     if (!days.has(key)) days.set(key, { key, date, dateText: game.date, round: game.round, rows: [] });
