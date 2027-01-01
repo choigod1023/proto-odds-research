@@ -56,6 +56,17 @@ test("a first absence on the other side opens the day's games from 65% and comes
   assert.deepEqual(pairPicks([game("0007", "사", [1.4, 2.4], out("home"))], null, NOW), []); // 63.2%
   assert.deepEqual(homes(pairPicks([games[0], { ...games[2], ...out("away") }], null, NOW)[0].day), ["가"]);
 });
+test("WKBL news comes first but keeps the 75% floor, before and after the freeze", () => {
+  const wkbl = (no, home, prices, extra) => game(no, home, prices, { league: "WKBL", starter_out: { favours: "home", out: [] }, ...extra });
+  assert.deepEqual(homes(pairPicks([games[2], games[0], wkbl("0009", "자", [1.16, 3.75])], null, NOW)[0].day), ["자", "다"]);
+  const mid = wkbl("0009", "자", [1.3, 2.7]); // 67.5%
+  assert.deepEqual(pairPicks([mid], null, NOW), []);
+  assert.deepEqual(homes(pairPicks([{ ...mid, league: "KBL" }], null, NOW)[0].day), ["자"]);
+  const frozen = { ...mid, game_pick_record: { prediction_snapshot_id: "d", kickoff: "2099-09-06T07:00:00Z", captured_at: "2099-09-06T05:00:00Z",
+    pick: { version: "all-market-pick-v2", market: "승패", label: "", selection: "홈", odds: 1.3, probability: .67, game_no: "0009",
+      selection_id: "s", offer_id: "o", starter_out: "with" } } };
+  assert.deepEqual(pairPicks([frozen], null, Date.parse("2099-09-06T06:40:00Z")), []);
+});
 test("the frozen pick keeps the news it was chosen with", () => {
   const frozen = (tag) => ({ ...games[0], game_pick_record: { prediction_snapshot_id: "d", kickoff: "2099-09-06T07:00:00Z",
     captured_at: "2099-09-06T05:00:00Z", pick: { version: "all-market-pick-v2", market: "승패", label: "", selection: "홈", odds: 1.3,
